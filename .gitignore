@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+dist/
+release/
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+
+# Bộ công cụ biên dịch do scripts/cong-cu.ps1 dựng
+.cong-cu/
