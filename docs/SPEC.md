@@ -757,3 +757,107 @@ Chỉ đổi cách hiện. Cách dọn, xóa và khóa giữ nguyên.
 - Bản Portable khi mở sẽ xóa các bản cũ đã giải nén cạnh nó (`portable-*`, hoặc `<bản>` trong Program Files): chỉ hai tệp do nó ghi ra, bản đang mở thì để lại.
 - Vùng cấm thêm: ổ ảo `.vhdx`/`.vhd` ở mọi nơi (WSL, Docker), tin nhắn của Zalo, Telegram, Viber, Signal, Skype, WhatsApp và thư Outlook (`CHAT_DATA`, chỉ thư mục đệm bên trong xóa được).
 - Phân tích ổ đĩa khóa thư mục của phần mềm đang cài (`apps::installed_folders`: nơi cài và nơi có tệp gỡ, tệp gỡ phải còn): muốn bỏ thì gỡ ở trang Ứng dụng. `delete_paths` cũng từ chối, kể cả với thư mục còn sót.
+
+---
+
+## 12. **SysSweep v2.0**, phần 1 (26/12/2026): đủ chức năng như phần mềm cùng loại, đợt 1
+
+Mọi chức năng đều **tự viết**: không chép mã, câu chữ hay bộ luật của phần mềm khác. Nguồn được dùng: tài liệu của Microsoft và của từng phần mềm, cộng việc xem thư mục thật. Giữ giấy phép MIT.
+
+### 12.1 Cái gì phình ra (`disk/growth.rs`)
+- Mỗi lần quét xong ở Phân tích ổ đĩa thì lưu một bản ghi vào `%LOCALAPPDATA%\SysSweep\snapshots`: thư mục từ 1 MB và tệp từ 50 MB, kèm giờ quét và có quyền Admin hay không. Chỉ lưu tên và dung lượng, không lưu nội dung. Tắt được, xóa được.
+- Mỗi gốc quét giữ 12 bản: bản cũ nhất và 11 bản mới nhất.
+- So hai bản: nêu trước "chỗ phình ra" là thư mục sâu nhất giải thích được phần tăng, rồi mới tới cây chi tiết. Hai bản khác quyền Admin thì nhắc vì số có thể lệch.
+
+### 12.2 Thêm loại rác (`cleaner/rules.rs`)
+- Bảng luật cho ứng dụng: nơi lưu bộ đệm, tiến trình phải đóng, ghi chú. Chỉ hiện ứng dụng có trên máy. Không mục nào được chọn sẵn.
+- Ứng dụng đang chạy thì không dọn, báo tên để người dùng đóng.
+- Không bao giờ dọn `Service Worker`, `IndexedDB`, `Local Storage`, cookie, tin nhắn, tệp chưa đồng bộ, kho Maven.
+
+### 12.3 Cập nhật phần mềm (`apps/updates.rs`, thẻ trong trang Ứng dụng)
+- `list_app_updates() -> AppUpdateReport { available: bool, updates: AppUpdate[] }`, `AppUpdate { id, name, installedVersion, availableVersion, workRelated, heldBack, iconSource }`; `update_app(id) -> string`.
+- Dùng winget của Windows. Máy không có winget thì nói rõ, không báo lỗi. Công cụ lập trình và AI không được chọn sẵn, có lời nhắc.
+- `heldBack`: gói winget chỉ cập nhật khi gọi đích danh (tự cập nhật, hoặc người dùng đã ghim). Đứng nhóm riêng, "Chọn tất cả" phần mềm thường không kéo theo.
+- Bảng của winget được cắt theo vị trí cột của dòng tiêu đề, không theo tên cột. Mã gói bị cắt "…" thì bỏ hàng đó.
+- `update_app` chỉ nhận mã vừa có trong danh sách, chạy từng phần mềm một. Đang có quyền Admin thì chỉ chạy `winget.exe` trong `Program Files\WindowsApps`.
+
+### 12.4 Sửa lỗi thường gặp (`optimizer/repair.rs`, trang `repair`)
+- `list_repairs() -> RepairItem[]`, `RepairItem { id, group, name, description, effect, requiresAdmin, needsRestart, slow }`; `run_repair(id) -> RepairResult { ok, message }`. Mã cố định, không nhận lệnh từ giao diện.
+- Dịch vụ và Explorer luôn được bật lại khi một bước hỏng hay quá giờ. Mỗi lúc chỉ một việc.
+- `ok: false` là chưa sửa được hoặc còn lỗi; câu trả lời theo đúng kết quả công cụ của Windows (SFC đọc thêm nhật ký CBS vì chữ in ra theo ngôn ngữ máy).
+- Bản cập nhật tải dở được đổi tên thành `SoftwareDistribution\Download.syssweep`, lần sửa sau mới xóa. Kiểm tra ổ đĩa dùng `chkdsk /scan /forceofflinefix`: không sửa gì.
+- Xóa tệp hình và lệnh in đi qua `util::safe_delete`; hai chỗ mở thêm trong `SYSTEM_CLEANABLE` là hàng đợi in và `Download.syssweep`.
+
+### 12.5 Menu
+- Thanh bên chia nhóm có tiêu đề: Dọn dẹp, Hệ thống, An toàn.
+
+### 12.6 Chỉnh Windows (`optimizer/tweaks.rs`, trang `tweaks`)
+- `list_tweaks() -> TweakItem[]`; `apply_tweaks([{ id, on }]) -> TweakItem[]`. Danh mục cố định, mỗi nút là vài giá trị registry; chỉ hiện nút hợp với Windows 10 hoặc 11 trên máy.
+- Mỗi lần đổi ghi một bản hoàn tác loại `tweak` giữ giá trị cũ của từng ô (kể cả "trước đó không có").
+- Không có nút nào đụng Defender, SmartScreen, tường lửa, UAC, cập nhật Windows. Bài kiểm chặn việc thêm vào.
+
+### 12.7 Biểu đồ và lần mở gần nhất
+- `get_disk_map`: 4 tầng, mỗi tầng 40 mục, phần còn lại gộp vào ô "phần khác". Vẽ ô vuông hoặc vòng tròn.
+- `Win32App.lastUsed` đọc từ `UserAssist` của Windows. Không có ngày nghĩa là không rõ, không phải chưa từng dùng.
+
+### 12.8 Dấu vết riêng tư (`security/privacy.rs`, trang `privacy`)
+- `list_privacy_traces() -> PrivacyTrace[]`, `PrivacyTrace { id, group: "windows" | "browser", name, profile, note, loses, count, openApp, iconSource }`; `clear_privacy_traces(ids) -> TraceResult[]`, `TraceResult { name, error }`. Chỉ gửi số lượng lên giao diện, không gửi tên tệp hay địa chỉ trang.
+- Không mục nào chọn sẵn. Hộp xác nhận nêu điều mất của từng mục và nói rõ không lấy lại được. Không có mục cookie, phiên đăng nhập, mật khẩu.
+- Không bao giờ xóa `f01b4d95cf55d32a.automaticDestinations-ms`: mục ghim ở Truy cập nhanh nằm trong đó. Khóa registry chỉ xóa phần bên trong, giữ chính khóa.
+- Trình duyệt phải đóng. Trình duyệt nhân Chromium: xóa đúng 6 tệp lịch sử trong hồ sơ qua `safe_delete::delete_browser_history`; các đường xóa khác vẫn không chạm được vào hồ sơ. Firefox để lịch sử chung tệp với dấu trang nên xóa từng hàng bằng `winsqlite3.dll` của Windows (`util/sqlite.rs`), giữ trang đã đánh dấu.
+- Danh sách Windows + V xóa bằng `Clipboard.ClearHistory` của Windows, mục đã ghim còn nguyên.
+
+### 12.9 Menu chuột phải (`optimizer/menus.rs`, thẻ trong trang `tweaks`)
+- `list_menu_items() -> MenuItem[]`, `MenuItem { id, name, app, publisher, file, places, on, windows, shiftOnly, missingFile, takes, requiresAdmin }`; `set_menu_item(id, on)`. Đọc cả HKCU và HKLM; cùng một mục hiện ở nhiều chỗ thì chung một nút.
+- Tắt không xóa khóa nào: lệnh tĩnh ghi giá trị `LegacyDisable`, thành phần DLL ghi mã vào `Shell Extensions\Blocked`. Ô nằm ở HKLM cần quyền Admin.
+- Mục của Windows (lệnh chuẩn, khóa do TrustedInstaller giữ, tệp Microsoft trong thư mục Windows) chỉ để xem; phần Rust cũng từ chối tắt. Không rõ của ai mà do hệ thống tạo thì coi là của Windows.
+- Mỗi lần đổi là một bản ghi hoàn tác loại `menu`. Lúc trả lại chỉ ghi vào đúng hai loại ô trên, vì tệp bản ghi người dùng thường sửa được.
+
+### 12.10 Theo dõi máy (`optimizer/monitor.rs`, trang `monitor`)
+- `read_monitor() -> MonitorReading`: CPU cả máy và từng nhân, RAM, tốc độ từng ổ và từng card mạng (byte mỗi giây), card đồ họa, nhiệt độ, 10 phần mềm đứng đầu theo CPU, RAM, đọc ghi. Mỗi lần gọi trả mức dùng từ lần trước; nghỉ quá 5 giây thì đo lại từ đầu.
+- Giao diện hỏi mỗi giây một lần, chỉ khi trang đang mở và cửa sổ không ẩn. Biểu đồ 60 giây vẽ bằng SVG.
+- Nhiệt độ chỉ lấy từ chỗ Windows cho đọc mà không cần driver riêng: card đồ họa, ổ đĩa, cảm biến bo mạch (chỉ khi số có đổi). Không có thì ghi "Không có trên máy này", không đoán.
+- `free_memory() -> { freedGb, count }`: `EmptyWorkingSet` cho phần mềm thường của người dùng, chừa Windows, SysSweep, dự án, công cụ AI, Vùng bảo vệ và tiến trình không đọc được đường dẫn. Giao diện nói rõ hiệu quả ngắn.
+
+### 12.11 Dòng lệnh (`cli.rs`)
+- `--quet`/`--scan`: in JSON `{ scannedAt, totalBytes, totalFiles, categories: [{ id, name, sizeBytes, fileCount, items }] }`, chỉ đọc, không có đường dẫn. `--don-tam`/`--clean-temp`: chạy đúng kịch bản và số ngày của lịch dọn mỗi ngày. `--help`, `--version`.
+- Không mở cửa sổ. Mã thoát: 0 xong, 1 lỗi, 2 lệnh lạ (in hướng dẫn, không làm gì). Lỗi viết ra stderr nên không lẫn vào JSON.
+- Lệnh viết tiếng nào thì trả lời tiếng đó; hướng dẫn theo ngôn ngữ của Windows. Hai tham số riêng của ứng dụng (`--ai-hook`, `--nguoi-goi`) giữ nguyên.
+
+### Giới hạn
+- Không làm: nút tắt Defender, SmartScreen, cập nhật Windows, VBS hay UAC.
+
+## 13. **SysSweep v2.0**, phần 2 (26/12/2026): các chức năng như phần mềm trả phí
+Lệnh nào nhận mã mục (`id`) thì phần Rust tự tra lại trong danh sách của nó, không nhận đường dẫn hay lệnh từ giao diện.
+
+### 13.1 Vì sao máy sập (`optimizer/crashes.rs`, thẻ trong trang Sửa lỗi)
+- `read_crashes() -> { days, readable, findings, apps }`: đọc nhật ký hệ thống và nhật ký ứng dụng, chỉ đọc. Gom thành nguyên nhân (phần cứng, ổ đĩa, RAM, card đồ họa, driver, tắt bằng nút nguồn, mất điện…), mỗi nguyên nhân có số lần, bằng chứng và việc nên làm.
+- `dwm.exe` sập được tính cho card đồ họa. `readable: false` là Windows không cho đọc hết.
+
+### 13.2 Dung lượng trống theo ngày (`disk/space_log.rs`)
+- `space_history()`: mỗi ngày một số đo cho mỗi ổ, giữ 400 ngày trong `space-history.json`. `fullInDays` chỉ có khi ổ đang đầy dần và đủ số đo.
+
+### 13.3 Mục mới tự chạy (`optimizer/watch.rs`, trang Tổng quan)
+- `autostart_changes()` so khởi động, dịch vụ, tác vụ hẹn giờ với `autostart-known.json`; lần đầu chỉ ghi mốc. `accept_autostart(items)` ghi nhận mục người dùng đã xem. Chỉ báo, không chặn. Không phải trình diệt virus.
+
+### 13.4 Driver (`optimizer/drivers.rs`, thẻ trong trang Sửa lỗi)
+- `list_driver_updates()`: thiết bị báo lỗi và driver mới trên Windows Update. Không dùng kho nào khác. Bản cũ hơn bản đang dùng thì không cho cài.
+- `install_driver_update(id, withoutPoint)`: cần Admin, tạo điểm khôi phục trước. Không tạo được thì dừng, trả `needsPoint` để giao diện hỏi riêng.
+
+### 13.5 Dọn phần mềm hỏng trình gỡ (`apps/force_remove.rs`)
+- Chỉ hiện khi tệp gỡ đã mất (`Win32App.uninstallerMissing`) và không phải công cụ của dự án.
+- `plan_force_remove(id)` trả thư mục, lối tắt sẽ xóa; `force_remove(id, confirmed)` lập lại kế hoạch, khác với bản đã xem thì không làm.
+- Thứ tự: sao lưu mục registry ra `%LOCALAPPDATA%\SysSweep\da-go\*.reg`, cả thư mục vào Thùng rác, lối tắt, rồi mới bỏ mục registry.
+- Giữ thư mục khi: tên không giống phần mềm, nhiều phần mềm dùng chung, có phần mềm khác bên trong, đang chạy, nằm trong Vùng bảo vệ hoặc dự án.
+
+### 13.6 Theo dõi cài đặt (`apps/install_watch.rs`, thẻ trong trang Ứng dụng)
+- `start_install_watch` ghi danh sách phần mềm, thư mục và mục tự chạy vào `install-watch.json`; `check_install_watch` so lại; `stop_install_watch` bỏ mốc. Không tự chạy bộ cài.
+
+### 13.7 Cứu tệp đã xóa (`disk/recover.rs`, thẻ trong trang Sửa lỗi)
+- Mở `winfr.exe` của Microsoft trong cửa sổ riêng (Windows hỏi quyền Admin). Bắt buộc lưu sang ổ khác. Ô nhập có ký tự phá dòng lệnh thì từ chối.
+
+### 13.8 Việc nhỏ
+- `run_repair("optimize_drives")`: `defrag /O` cho từng ổ gắn trong máy; SSD chỉ TRIM.
+- `close_item_app(itemId)`: gửi lệnh đóng cửa sổ cho phần mềm đang giữ mục dọn, không ép dừng, không áp cho công cụ lập trình.
+- Nút hỏi AI trong Phân tích ổ đĩa: chép sẵn câu hỏi vào bộ nhớ tạm, tên tài khoản Windows đổi thành `<user>`. SysSweep không gọi AI và không gửi gì ra ngoài.
+- `set_tray(on)` (`tray.rs`, mặc định tắt): bật thì nút đóng chỉ ẩn cửa sổ; rê chuột vào biểu tượng thấy CPU và RAM, chỉ đo khi cửa sổ đang ẩn.

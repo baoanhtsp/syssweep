@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from "react";
-import { Sparkles, Trash2 } from "lucide-react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
+import { Loader2, Sparkles, Trash2 } from "lucide-react";
 import { AppIcon } from "../components/AppIcon";
+import { AppUpdatesPanel, updateQueue } from "../components/AppUpdatesPanel";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { InstallWatchPanel } from "../components/InstallWatchPanel";
 import { PageHeader } from "../components/PageHeader";
 import { WorkBadge } from "../components/WorkBadge";
 import {
@@ -27,9 +29,12 @@ import {
   fmtDate,
   fmtDateTime,
   fmtNumber,
+  forceRemove,
+  listAppUpdates,
   listUwpApps,
   listWin32Apps,
   openInExplorer,
+  planForceRemove,
   removeUwpApps,
   scanAppLeftovers,
   uninstallWin32App,
@@ -48,6 +53,8 @@ import type {
 } from "../types/api";
 
 interface AppsPageProps {
+  isAdmin: boolean;
+  onRequestElevate: () => void;
   onConfirm: (opts: ConfirmOptions) => void;
   onToast: (
     kind: ToastKind,
@@ -57,11 +64,11 @@ interface AppsPageProps {
   ) => void;
 }
 
-type AppsTab = "win32" | "uwp" | "leftovers";
+type AppsTab = "win32" | "updates" | "uwp" | "leftovers" | "watch";
 type Win32Filter = "all" | "rgb_hardware" | "old_or_heavy" | "conflict";
-type Win32Sort = "size" | "name" | "date";
+type Win32Sort = "size" | "name" | "date" | "unused";
 
-export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
+export const AppsPage: React.FC<AppsPageProps> = ({ isAdmin, onRequestElevate, onConfirm, onToast }) => {
   const { t } = useI18n();
   const [tab, setTab] = useRemembered<AppsTab>("apps.tab", "win32");
 
@@ -70,6 +77,10 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
   const [win32Search, setWin32Search] = useState("");
   const [win32Filter, setWin32Filter] = useState<Win32Filter>("all");
   const [win32Sort, setWin32Sort] = useState<Win32Sort>("size");
+
+  const updating = useSyncExternalStore(updateQueue.subscribe, () => updateQueue.get().running !== null);
+  // Đang cập nhật thì không đọc lại danh sách: winget chỉ làm một việc một lúc
+  const updates = usePageData("updates", listAppUpdates, tab === "updates" && !updating);
 
   const uwp = usePageData("uwp", listUwpApps, tab === "uwp");
   const uwpApps = uwp.data;
@@ -81,7 +92,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
   const [leftoversSearch, setLeftoversSearch] = useState("");
   const [selectedLeftovers, setSelectedLeftovers] = useState<Set<string>>(new Set());
 
-  const active = { win32, uwp, leftovers: leftoverScan }[tab];
+  const active = { win32, updates, uwp, leftovers: leftoverScan, watch: null }[tab];
 
   const filteredWin32 = useMemo(() => {
     if (!win32Apps) return [];
@@ -99,6 +110,10 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
       if (win32Sort === "size") return b.sizeBytes - a.sizeBytes;
       if (win32Sort === "date") {
         return (b.installDate ?? "").localeCompare(a.installDate ?? "");
+      }
+      if (win32Sort === "unused") {
+        // Không rõ ngày thì xuống cuối, đừng để tưởng là lâu không dùng
+        return (a.lastUsed ?? "9999").localeCompare(b.lastUsed ?? "9999");
       }
       return a.name.localeCompare(b.name);
     });
@@ -169,6 +184,40 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
         }
       },
     });
+  };
+
+  const [planning, setPlanning] = useState<string | null>(null);
+  const handleForceRemove = async (app: Win32App) => {
+    setPlanning(app.id);
+    try {
+      const plan = await planForceRemove(app.id);
+      onConfirm({
+        title: t("apps.broken.title").replace("{name}", app.name),
+        description: t("apps.broken.desc"),
+        items: [
+          plan.folder && t("apps.broken.folder").replace("{path}", plan.folder),
+          ...plan.shortcuts.map((s) => t("apps.broken.shortcut").replace("{path}", s)),
+          t("apps.broken.record"),
+          plan.folderKept && t("apps.broken.kept").replace("{path}", plan.folderKept),
+        ].filter((line): line is string => !!line),
+        warningNote: [t("apps.broken.note"), plan.folder && t("apps.broken.noteFolder"), plan.requiresAdmin && !isAdmin && t("apps.broken.admin")].filter(Boolean).join(" "),
+        confirmLabel: t(plan.requiresAdmin && !isAdmin ? "common.adminRequired" : "apps.broken.btn"),
+        tone: "danger",
+        onConfirm: async () => {
+          if (plan.requiresAdmin && !isAdmin) return onRequestElevate();
+          try {
+            onToast("success", app.name, await forceRemove(plan));
+          } catch (err) {
+            onToast("error", app.name, extractErrorMessage(err));
+          }
+          markFilesChanged();
+        },
+      });
+    } catch (err) {
+      onToast("error", app.name, extractErrorMessage(err));
+    } finally {
+      setPlanning(null);
+    }
   };
 
   const toggleUwp = (pkgFullName: string) => {
@@ -330,7 +379,11 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
   };
 
   const count = (n?: number) => (n === undefined ? undefined : fmtNumber(n));
-  const spinner = !active.error && <Busy label={t("common.loading")} />;
+  const spinner = !active?.error && <Busy label={t(tab === "updates" ? "upd.loading" : "common.loading")} />;
+  const refresh = () => {
+    if (tab === "updates") updateQueue.clear();
+    active?.reload();
+  };
   const commonReason = useMemo(
     () => commonText((leftovers?.items ?? []).map((i) => i.reason)),
     [leftovers]
@@ -341,9 +394,9 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
       <PageHeader
         title={t("apps.title")}
         subtitle={t("apps.subtitle")}
-        loading={active.loading}
-        measuredAt={active.measuredAt}
-        onRefresh={active.reload}
+        loading={active?.loading}
+        measuredAt={active?.measuredAt}
+        onRefresh={!active || (tab === "updates" && updating) ? undefined : refresh}
       />
 
       <Tabs<AppsTab>
@@ -351,12 +404,15 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
         onChange={setTab}
         tabs={[
           { id: "win32", label: t("apps.tabWin32"), count: count(win32Apps?.length) },
+          { id: "updates", label: t("upd.tab"), count: count(updates.data?.updates.length) },
           { id: "uwp", label: t("apps.tabUwp"), count: count(uwpApps?.length) },
           { id: "leftovers", label: t("apps.tabLeftovers"), count: count(leftovers?.items.length) },
+          { id: "watch", label: t("iw.tab") },
         ]}
       />
 
-      {active.error && <ErrorBanner message={active.error} onRetry={active.reload} />}
+      {active?.error && <ErrorBanner message={active.error} onRetry={active.reload} />}
+      {tab === "watch" && <InstallWatchPanel onToast={onToast} />}
 
       {tab === "win32" &&
         (!win32Apps ? (
@@ -387,6 +443,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
                   <option value="size">{t("apps.sortSize")}</option>
                   <option value="name">{t("apps.sortName")}</option>
                   <option value="date">{t("apps.sortDate")}</option>
+                  <option value="unused">{t("apps.sortUnused")}</option>
                 </select>
                 <SearchBox value={win32Search} onChange={setWin32Search} placeholder={t("common.search")} />
               </>
@@ -408,9 +465,10 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
                       {app.workRelated && <WorkBadge />}
                     </>
                   }
-                  warn={app.tag === "conflict" ? app.tagReason : undefined}
+                  warn={app.uninstallerMissing ? t("apps.broken.tag") : app.tag === "conflict" ? app.tagReason : undefined}
                   detail={[
                     app.publisher !== app.name && app.publisher,
+                    app.lastUsed && t("apps.lastUsed").replace("{date}", fmtDate(app.lastUsed.slice(0, 10))),
                     app.tag !== "conflict" && app.tagReason,
                   ]
                     .filter(Boolean)
@@ -420,17 +478,25 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
                   trailing={
                     <button
                       type="button"
-                      disabled={!app.uninstallString}
-                      onClick={() => handleUninstallWin32(app)}
+                      disabled={!app.uninstallString || planning !== null}
+                      onClick={() => (app.uninstallerMissing ? void handleForceRemove(app) : handleUninstallWin32(app))}
                       className={SECONDARY}
                     >
-                      {t("apps.uninstall")}
+                      {planning === app.id && <Loader2 className="w-4 h-4 animate-spin" />}
+                      {t(app.uninstallerMissing ? "apps.broken.btn" : "apps.uninstall")}
                     </button>
                   }
                 />
               ))
             )}
           </Section>
+        ))}
+
+      {tab === "updates" &&
+        (updates.data ? (
+          <AppUpdatesPanel report={updates.data} onConfirm={onConfirm} onToast={onToast} />
+        ) : (
+          spinner
         ))}
 
       {tab === "uwp" &&

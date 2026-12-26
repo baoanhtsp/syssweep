@@ -9,15 +9,20 @@ import { useI18n } from "./i18n";
 import { extractErrorMessage, getAccountMismatch, relaunchAsAdmin } from "./lib/api";
 import { PAGE_THEME, PageContext } from "./lib/pageTheme";
 import { addToast, toastLifetimeMs } from "./lib/toastQueue";
+import { keepsTray, saveTray } from "./lib/tray";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { AiDataPage } from "./pages/AiDataPage";
 import { AppsPage } from "./pages/AppsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DiskAnalyzerPage } from "./pages/DiskAnalyzerPage";
 import { ExclusionsPage } from "./pages/ExclusionsPage";
+import { MonitorPage } from "./pages/MonitorPage";
 import { OptimizerPage } from "./pages/OptimizerPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import { QuickCleanPage } from "./pages/QuickCleanPage";
+import { RepairPage } from "./pages/RepairPage";
 import { SecurityPage } from "./pages/SecurityPage";
+import { TweaksPage } from "./pages/TweaksPage";
 import type {
   AccountMismatch,
   CleanTab,
@@ -46,6 +51,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     getAccountMismatch().then(setOtherAccount, () => undefined);
+    if (keepsTray(localStorage)) void saveTray(localStorage, true);
   }, []);
 
   useLayoutEffect(() => {
@@ -160,8 +166,26 @@ export const App: React.FC = () => {
               onToast={pushToast}
             />
           )}
+          {page === "tweaks" && (
+            <TweaksPage
+              isAdmin={isAdmin}
+              onRequestElevate={requestElevate}
+              onToast={pushToast}
+              onOpenRollback={() => setRollbackOpen(true)}
+            />
+          )}
+          {page === "repair" && (
+            <RepairPage
+              isAdmin={isAdmin}
+              onRequestElevate={requestElevate}
+              onConfirm={setConfirmOptions}
+              onToast={pushToast}
+            />
+          )}
           {page === "apps" && (
             <AppsPage
+              isAdmin={isAdmin}
+              onRequestElevate={requestElevate}
               onConfirm={setConfirmOptions}
               onToast={pushToast}
             />
@@ -173,6 +197,8 @@ export const App: React.FC = () => {
               onToast={pushToast}
             />
           )}
+          {page === "monitor" && <MonitorPage onToast={pushToast} />}
+          {page === "privacy" && <PrivacyPage onConfirm={setConfirmOptions} onToast={pushToast} />}
           {page === "exclusions" && (
             <ExclusionsPage
               onConfirm={setConfirmOptions}

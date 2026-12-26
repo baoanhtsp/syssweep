@@ -17,15 +17,20 @@ import type {
   DuplicateScanResult,
   ExclusionsReport,
   ExportReportResult,
+  GrowthReport,
   LeftoverScanResult,
   LiveLoad,
   LiveProcessItem,
+  MapNode,
   PowerPlanReport,
   ProcessMonitorReport,
   QuickCleanReport,
   RollbackEntry,
   ScheduledTaskItem,
   ScanKind,
+  AppUpdateReport,
+  RepairItem,
+  RepairResult,
   AiModelsReport,
   AiOrphan,
   AiOrphanReport,
@@ -36,16 +41,35 @@ import type {
   DockerPruneKind,
   SecurityReport,
   ServiceItem,
+  SnapshotInfo,
   StartupItem,
   SystemOverview,
   UwpApp,
   UwpRemoveResult,
   Win32App,
+  AutostartChange,
+  CrashReport,
+  DriverReport,
+  DriverResult,
+  ForceRemovePlan,
+  InstallChanges,
+  RecoverRequest,
+  RecoverStatus,
+  SpaceHistory,
+  TweakChange,
+  TweakItem,
+  PrivacyTrace,
+  MenuItem,
+  MonitorReading,
+  FreedMemory,
+  TraceResult,
 } from "../types/api";
 
 // 2.1 System & Overview
 export const setBackendLanguage = (code: Language): Promise<void> =>
   invoke<void>("set_language", { code });
+
+export const setTray = (on: boolean): Promise<void> => invoke<void>("set_tray", { on });
 
 export const getSystemOverview = (): Promise<SystemOverview> =>
   invoke<SystemOverview>("get_system_overview");
@@ -71,7 +95,7 @@ export const getAccountMismatch = (): Promise<AccountMismatch | null> =>
 export const openInExplorer = (path: string): Promise<void> =>
   invoke<void>("open_in_explorer", { path });
 
-export type ProjectPage = "home" | "releases" | "issues";
+export type ProjectPage = "home" | "releases" | "issues" | "winfr";
 export const openProjectPage = (page: ProjectPage): Promise<void> => invoke<void>("open_project_page", { page });
 
 export const getRollbackHistory = (): Promise<RollbackEntry[]> =>
@@ -104,12 +128,40 @@ export const exportHealthReport = (
 ): Promise<ExportReportResult> =>
   invoke<ExportReportResult>("export_health_report", { format });
 
+// 12.3 Cập nhật phần mềm, 12.4 Sửa lỗi thường gặp
+export const listAppUpdates = (): Promise<AppUpdateReport> => invoke<AppUpdateReport>("list_app_updates");
+export const updateApp = (id: string): Promise<string> => invoke<string>("update_app", { id });
+export const listTweaks = (): Promise<TweakItem[]> => invoke<TweakItem[]>("list_tweaks");
+export const applyTweaks = (changes: TweakChange[]): Promise<TweakItem[]> =>
+  invoke<TweakItem[]>("apply_tweaks", { changes });
+export const spaceHistory = (): Promise<SpaceHistory[]> => invoke<SpaceHistory[]>("space_history");
+export const autostartChanges = (): Promise<AutostartChange[]> => invoke<AutostartChange[]>("autostart_changes");
+export const acceptAutostart = (items: AutostartChange[]): Promise<void> => invoke<void>("accept_autostart", { items });
+export const listDriverUpdates = (): Promise<DriverReport> => invoke<DriverReport>("list_driver_updates");
+export const installDriverUpdate = (id: string, withoutPoint: boolean): Promise<DriverResult> =>
+  invoke<DriverResult>("install_driver_update", { id, withoutPoint });
+export const planForceRemove = (id: string): Promise<ForceRemovePlan> =>
+  invoke<ForceRemovePlan>("plan_force_remove", { id });
+export const forceRemove = (plan: ForceRemovePlan): Promise<string> =>
+  invoke<string>("force_remove", { id: plan.id, confirmed: { folder: plan.folder, shortcuts: plan.shortcuts } });
+export const installWatchStarted = (): Promise<string | null> => invoke<string | null>("install_watch_started");
+export const startInstallWatch = (): Promise<string> => invoke<string>("start_install_watch");
+export const checkInstallWatch = (): Promise<InstallChanges> => invoke<InstallChanges>("check_install_watch");
+export const stopInstallWatch = (): Promise<void> => invoke<void>("stop_install_watch");
+export const recoverStatus = (): Promise<RecoverStatus> => invoke<RecoverStatus>("recover_status");
+export const startRecover = (request: RecoverRequest): Promise<string> => invoke<string>("start_recover", { request });
+export const readCrashes = (): Promise<CrashReport> => invoke<CrashReport>("read_crashes");
+export const listRepairs = (): Promise<RepairItem[]> => invoke<RepairItem[]>("list_repairs");
+export const runRepair = (id: string): Promise<RepairResult> => invoke<RepairResult>("run_repair", { id });
+
 // 2.2 & 3.2 Quick Clean, Dry-Run Preview & DISM
 export const scanQuickClean = (
   tempMinAgeHours?: number
 ): Promise<QuickCleanReport> =>
   invoke<QuickCleanReport>("scan_quick_clean", { tempMinAgeHours });
 
+/** Nhờ phần mềm đang giữ mục này tự đóng, không ép dừng. */
+export const closeItemApp = (itemId: string): Promise<void> => invoke<void>("close_item_app", { itemId });
 export const runQuickClean = (
   itemIds: string[],
   permanent: boolean,
@@ -148,8 +200,24 @@ export const setAutoTempSchedule = (
 export const listDrives = (): Promise<DriveInfo[]> =>
   invoke<DriveInfo[]>("list_drives");
 
-export const scanDirectory = (path: string): Promise<DiskScanResult> =>
-  invoke<DiskScanResult>("scan_directory", { path });
+/** `remember`: lưu dung lượng từng thư mục để so với lần quét sau. */
+export const scanDirectory = (path: string, remember: boolean): Promise<DiskScanResult> =>
+  invoke<DiskScanResult>("scan_directory", { path, remember });
+
+export const listDiskSnapshots = (): Promise<SnapshotInfo[]> =>
+  invoke<SnapshotInfo[]>("list_disk_snapshots");
+
+export const saveDiskSnapshot = (root: string): Promise<SnapshotInfo> =>
+  invoke<SnapshotInfo>("save_disk_snapshot", { root });
+
+export const deleteDiskSnapshots = (ids: string[]): Promise<SnapshotInfo[]> =>
+  invoke<SnapshotInfo[]>("delete_disk_snapshots", { ids });
+
+/** Cây dung lượng của lần quét gần nhất, cho biểu đồ. */
+export const getDiskMap = (path: string): Promise<MapNode> => invoke<MapNode>("get_disk_map", { path });
+
+export const compareDiskSnapshots = (beforeId: string, afterId: string): Promise<GrowthReport> =>
+  invoke<GrowthReport>("compare_disk_snapshots", { beforeId, afterId });
 
 export const cancelScan = (kind: ScanKind): Promise<void> =>
   invoke<void>("cancel_scan", { kind });
@@ -307,6 +375,22 @@ export const toggleTrustedProcess = (
   trusted: boolean
 ): Promise<string[]> =>
   invoke<string[]>("toggle_trusted_process", { path, trusted });
+
+// 12.8 Dấu vết riêng tư
+export const listPrivacyTraces = (): Promise<PrivacyTrace[]> => invoke<PrivacyTrace[]>("list_privacy_traces");
+
+export const clearPrivacyTraces = (ids: string[]): Promise<TraceResult[]> =>
+  invoke<TraceResult[]>("clear_privacy_traces", { ids });
+
+// 12.9 Menu chuột phải
+export const listMenuItems = (): Promise<MenuItem[]> => invoke<MenuItem[]>("list_menu_items");
+
+export const setMenuItem = (id: string, on: boolean): Promise<void> => invoke<void>("set_menu_item", { id, on });
+
+// 12.10 Theo dõi máy
+export const readMonitor = (): Promise<MonitorReading> => invoke<MonitorReading>("read_monitor");
+
+export const freeMemory = (): Promise<FreedMemory> => invoke<FreedMemory>("free_memory");
 
 // Utility formatters
 export function fmtDecimal(n: number, digits: number): string {

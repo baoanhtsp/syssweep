@@ -4,13 +4,13 @@ import type { CleanCategory, QuickCleanReport } from "../types/api";
 export const RECYCLE_BIN_ID = "recycle_bin";
 
 export const groupIds = (cat: CleanCategory): string[] =>
-  cat.items.map((i) => i.id).filter((id) => id !== RECYCLE_BIN_ID);
+  cat.items.filter((i) => i.id !== RECYCLE_BIN_ID && !i.openApp).map((i) => i.id);
 
 export function defaultSelection(report: QuickCleanReport): Set<string> {
   return new Set(
     report.categories
       .flatMap((c) => c.items)
-      .filter((i) => i.recommended && i.sizeBytes > 0 && i.id !== RECYCLE_BIN_ID)
+      .filter((i) => i.recommended && i.sizeBytes > 0 && !i.openApp && i.id !== RECYCLE_BIN_ID)
       .map((i) => i.id)
   );
 }

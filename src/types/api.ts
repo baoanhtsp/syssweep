@@ -5,9 +5,13 @@ export type PageId =
   | "clean"
   | "disk"
   | "ai"
+  | "monitor"
   | "optimize"
+  | "repair"
+  | "tweaks"
   | "apps"
   | "security"
+  | "privacy"
   | "exclusions";
 
 export type OptimizerTab = "boot" | "startup" | "tasks" | "services" | "power" | "processes";
@@ -83,7 +87,7 @@ export interface SystemOverview {
 export interface RollbackEntry {
   id: string;
   timestamp: string;
-  category: "startup" | "service" | "power" | "task";
+  category: "startup" | "service" | "power" | "task" | "tweak" | "menu";
   target: string;
   description: string;
   previousValue: string;
@@ -112,6 +116,8 @@ export interface CleanItem {
   recommended: boolean;
   requiresAdmin: boolean;
   warningNote: string | null;
+  /** Tên tệp chạy của phần mềm phải đóng trước khi dọn. */
+  openApp: string | null;
 }
 
 export interface CleanCategory {
@@ -440,6 +446,10 @@ export interface Win32App {
   tagReason: string | null;
   workRelated: boolean; // Công cụ AI, lập trình hoặc phần mềm của dự án
   iconSource: string;
+  /** Lần người dùng mở gần nhất; null là Windows không ghi lại. */
+  lastUsed: string | null;
+  /** Trình gỡ đã mất, chỉ còn cách dọn phần còn lại. */
+  uninstallerMissing: boolean;
 }
 
 export interface UwpApp {
@@ -710,6 +720,40 @@ export interface LeftoverScanResult {
   items: LeftoverItem[];
 }
 
+// 12.3 Cập nhật phần mềm, 12.4 Sửa lỗi thường gặp
+export interface AppUpdate {
+  id: string;
+  name: string;
+  installedVersion: string;
+  availableVersion: string;
+  workRelated: boolean;
+  heldBack: boolean; // Phần mềm tự cập nhật, hoặc người dùng đã ghim phiên bản
+  iconSource: string;
+}
+
+export interface AppUpdateReport {
+  available: boolean; // false: máy không có winget
+  updates: AppUpdate[];
+}
+
+export type RepairGroup = "display" | "sound_print" | "network" | "windows";
+
+export interface RepairItem {
+  id: string;
+  group: RepairGroup;
+  name: string;
+  description: string;
+  effect: string;
+  requiresAdmin: boolean;
+  needsRestart: boolean;
+  slow: boolean;
+}
+
+export interface RepairResult {
+  ok: boolean;
+  message: string;
+}
+
 // Shared UI Types
 export type ToastKind = "success" | "error" | "warning" | "info";
 
@@ -743,4 +787,251 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   tone?: "danger" | "warning" | "primary";
   onConfirm: () => Promise<void> | void;
+}
+
+/** Dung lượng một thư mục ở một lần quét. */
+export interface SnapshotInfo {
+  id: string;
+  root: string;
+  takenAt: string;
+  totalBytes: number;
+  totalFiles: number;
+  admin: boolean;
+  unreadableDirs: number;
+}
+
+export interface GrowthNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  before: number;
+  after: number;
+  status: "new" | "gone" | "changed";
+  children: GrowthNode[];
+}
+
+export interface GrowthReport {
+  before: SnapshotInfo;
+  after: SnapshotInfo;
+  hotspots: GrowthNode[];
+  changes: GrowthNode[];
+}
+
+/** Một ô của biểu đồ dung lượng; `path` rỗng là phần gộp các mục nhỏ. */
+export interface MapNode {
+  name: string;
+  path: string;
+  size: number;
+  isDir: boolean;
+  children: MapNode[];
+}
+
+// 12.6 Chỉnh Windows
+export type TweakGroup = "ads" | "privacy" | "taskbar" | "explorer" | "speed" | "other";
+
+export interface TweakItem {
+  id: string;
+  group: TweakGroup;
+  name: string;
+  note: string;
+  on: boolean;
+  /** Nên bật cho hầu hết mọi người. */
+  suggested: boolean;
+  requiresAdmin: boolean;
+  /** Khi nào thấy thay đổi. */
+  takes: "now" | "explorer" | "signOut" | "restart";
+}
+
+export interface TweakChange {
+  id: string;
+  on: boolean;
+}
+
+// 13.1 Vì sao máy sập
+export interface CrashFinding {
+  id: string;
+  severity: "danger" | "warn" | "info";
+  title: string;
+  explanation: string;
+  advice: string[];
+  evidence: string[];
+  count: number;
+  last: string;
+  /** Mã trong RepairItem.id */
+  repairs: string[];
+}
+
+export interface CrashApp {
+  name: string;
+  path: string;
+  module: string;
+  crashes: number;
+  hangs: number;
+  last: string;
+  partOfWindows: boolean;
+  workRelated: boolean;
+}
+
+export interface CrashReport {
+  days: number;
+  readable: boolean;
+  findings: CrashFinding[];
+  apps: CrashApp[];
+}
+
+// 13.2 Dung lượng trống theo ngày
+export interface SpaceHistory {
+  drive: string;
+  totalBytes: number;
+  points: { day: string; freeBytes: number }[];
+  /** null: không đầy dần, hoặc chưa đủ số đo. */
+  fullInDays: number | null;
+}
+
+// 13.3 Mục mới tự chạy
+export interface AutostartChange {
+  key: string;
+  kind: "startup" | "services" | "tasks";
+  name: string;
+  command: string;
+  /** Tên cũ nhưng chạy tệp khác. */
+  changed: boolean;
+}
+
+// 13.4 Driver
+export interface DriverUpdate {
+  id: string;
+  device: string;
+  provider: string;
+  date: string;
+  sizeBytes: number;
+  /** Rỗng khi không có thiết bị nào đang cắm khớp với driver này. */
+  installedVersion: string;
+  installedDate: string;
+  older: boolean;
+}
+
+export interface DriverReport {
+  problems: { name: string; code: number; meaning: string }[];
+  updates: DriverUpdate[];
+  error: string;
+}
+
+export interface DriverResult {
+  ok: boolean;
+  message: string;
+  /** Chưa cài gì vì không tạo được điểm khôi phục. */
+  needsPoint: boolean;
+}
+
+// 13.5 Gỡ phần mềm hỏng trình gỡ
+export interface ForceRemovePlan {
+  id: string;
+  name: string;
+  folder: string | null;
+  folderKept: string | null;
+  shortcuts: string[];
+  requiresAdmin: boolean;
+}
+
+// 13.6 Theo dõi cài đặt
+export interface InstallChanges {
+  startedAt: string;
+  apps: string[];
+  folders: string[];
+  autostart: AutostartChange[];
+}
+
+// 13.7 Cứu tệp đã xóa
+export interface RecoverStatus {
+  installed: boolean;
+}
+
+export interface RecoverRequest {
+  source: string;
+  target: string;
+  folder: string;
+  name: string;
+  deep: boolean;
+}
+
+// 12.8 Dấu vết riêng tư
+export interface PrivacyTrace {
+  id: string;
+  group: "windows" | "browser";
+  name: string;
+  /** Tên hồ sơ, khi trình duyệt có nhiều hồ sơ. */
+  profile: string | null;
+  note: string;
+  /** Điều mất nếu xóa. */
+  loses: string;
+  /** null: không đếm được. */
+  count: number | null;
+  openApp: string | null;
+  iconSource: string | null;
+}
+
+export interface TraceResult {
+  name: string;
+  error: string | null;
+}
+
+// 12.9 Menu chuột phải
+export interface MenuItem {
+  id: string;
+  name: string;
+  app: string;
+  publisher: string;
+  file: string | null;
+  places: ("file" | "folder" | "background" | "drive")[];
+  on: boolean;
+  /** Của Windows: chỉ xem. */
+  windows: boolean;
+  shiftOnly: boolean;
+  missingFile: boolean;
+  takes: "now" | "explorer";
+  requiresAdmin: boolean;
+}
+
+// 12.10 Theo dõi máy
+/** Tốc độ hai chiều, byte mỗi giây. Ổ đĩa: đọc và ghi. Mạng: tải về và gửi đi. */
+export interface MonitorFlow {
+  name: string;
+  incoming: number;
+  outgoing: number;
+}
+
+export interface MonitorGpu {
+  name: string;
+  percent: number;
+  memoryUsed: number;
+  /** null: card dùng chung RAM của máy. */
+  memoryTotal: number | null;
+}
+
+export interface MonitorApp {
+  name: string;
+  count: number;
+  cpuPercent: number;
+  ramMb: number;
+  /** Byte mỗi giây, gồm cả ổ đĩa lẫn mạng. */
+  ioBytes: number;
+}
+
+export interface MonitorReading {
+  cpuPercent: number;
+  cores: number[];
+  ramUsedGb: number;
+  ramTotalGb: number;
+  /** null: Windows không cho đo. */
+  disks: MonitorFlow[] | null;
+  networks: MonitorFlow[];
+  gpus: MonitorGpu[];
+  temperatures: { name: string; celsius: number }[];
+  processes: MonitorApp[];
+}
+
+export interface FreedMemory {
+  freedGb: number;
+  count: number;
 }

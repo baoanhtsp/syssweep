@@ -78,6 +78,9 @@ export const RollbackModal: React.FC<RollbackModalProps> = ({
         return "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/20";
       case "power":
         return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/20";
+      case "tweak":
+      case "menu":
+        return "bg-lime-50 text-lime-800 border-lime-200 dark:bg-lime-500/10 dark:text-lime-300 dark:border-lime-500/20";
       case "task":
         return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20";
     }
@@ -174,10 +177,15 @@ export const RollbackModal: React.FC<RollbackModalProps> = ({
                     {entry.description}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-                    <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300">
-                      {t("rollback.from")} {rollbackState(entry.previousValue, t)}
-                    </span>
-                    <ArrowRight className="w-3 h-3 text-slate-600 dark:text-zinc-400" />
+                    {/* Giá trị cũ của hai loại này là dữ liệu máy, không phải chữ để đọc */}
+                    {entry.category !== "tweak" && entry.category !== "menu" && (
+                      <>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300">
+                          {t("rollback.from")} {rollbackState(entry.previousValue, t)}
+                        </span>
+                        <ArrowRight className="w-3 h-3 text-slate-600 dark:text-zinc-400" />
+                      </>
+                    )}
                     <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300">
                       {t("rollback.to")} {rollbackState(entry.newValue, t)}
                     </span>

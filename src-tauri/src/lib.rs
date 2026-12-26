@@ -1,17 +1,19 @@
 pub mod ai;
 pub mod apps;
 pub mod cleaner;
+pub mod cli;
 pub mod disk;
 pub mod optimizer;
 pub mod overview;
 pub mod security;
+mod tray;
 pub mod util;
 
 use apps::{LeftoverScanResult, UwpApp, UwpRemoveResult, Win32App};
 use cleaner::{
     AutoTempSchedule, CleanPreviewResult, CleanResult, DismCleanupResult, QuickCleanReport,
 };
-use disk::{ai_temp::AiTempReport, breakdown::DriveBreakdown, DiskScanResult, DriveInfo, DuplicateDeleteRequest, DuplicateScanResult};
+use disk::{ai_temp::AiTempReport, breakdown::DriveBreakdown, growth::{GrowthReport, MapNode, SnapshotInfo}, DiskScanResult, DriveInfo, DuplicateDeleteRequest, DuplicateScanResult};
 use optimizer::{
     process::ProcessIdentity, AclCleanResult, BootDiagnostics, PowerPlanReport,
     ProcessMonitorReport, ScheduledTaskItem, ServiceItem, StartupItem,
@@ -145,6 +147,11 @@ async fn run_quick_clean(
 }
 
 #[tauri::command]
+async fn close_item_app(item_id: String) -> Result<(), String> {
+    run_blocking(move || cleaner::close_item_app(item_id)).await
+}
+
+#[tauri::command]
 async fn preview_clean_item(
     item_id: String,
     temp_min_age_hours: Option<u32>,
@@ -174,8 +181,33 @@ async fn list_drives() -> Result<Vec<DriveInfo>, String> {
 }
 
 #[tauri::command]
-async fn scan_directory(path: String) -> Result<DiskScanResult, String> {
-    run_blocking(move || disk::scan_directory(path)).await
+async fn scan_directory(path: String, remember: bool) -> Result<DiskScanResult, String> {
+    run_blocking(move || disk::scan_directory(path, remember)).await
+}
+
+#[tauri::command]
+async fn list_disk_snapshots() -> Result<Vec<SnapshotInfo>, String> {
+    run_blocking(disk::growth::list_snapshots).await
+}
+
+#[tauri::command]
+async fn save_disk_snapshot(root: String) -> Result<SnapshotInfo, String> {
+    run_blocking(move || disk::growth::save_last_scan(root)).await
+}
+
+#[tauri::command]
+async fn delete_disk_snapshots(ids: Vec<String>) -> Result<Vec<SnapshotInfo>, String> {
+    run_blocking(move || disk::growth::delete_snapshots(ids)).await
+}
+
+#[tauri::command]
+async fn get_disk_map(path: String) -> Result<MapNode, String> {
+    run_blocking(move || disk::growth::disk_map(path)).await
+}
+
+#[tauri::command]
+async fn compare_disk_snapshots(before_id: String, after_id: String) -> Result<GrowthReport, String> {
+    run_blocking(move || disk::growth::compare_snapshots(before_id, after_id)).await
 }
 
 #[tauri::command]
@@ -322,6 +354,128 @@ async fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
     run_blocking(apps::scan_app_leftovers).await
 }
 
+// ==================== 12.3 & 12.4 Cập nhật phần mềm, sửa lỗi thường gặp ====================
+
+#[tauri::command]
+async fn list_app_updates() -> Result<apps::updates::AppUpdateReport, String> {
+    run_blocking(apps::updates::list_app_updates).await
+}
+
+#[tauri::command]
+async fn update_app(id: String) -> Result<String, String> {
+    run_blocking(move || apps::updates::update_app(id)).await
+}
+
+#[tauri::command]
+async fn list_repairs() -> Result<Vec<optimizer::repair::RepairItem>, String> {
+    run_blocking(optimizer::repair::list_repairs).await
+}
+
+#[tauri::command]
+async fn list_tweaks() -> Result<Vec<optimizer::tweaks::TweakItem>, String> {
+    run_blocking(optimizer::tweaks::list_tweaks).await
+}
+
+#[tauri::command]
+async fn apply_tweaks(changes: Vec<optimizer::tweaks::TweakChange>) -> Result<Vec<optimizer::tweaks::TweakItem>, String> {
+    run_blocking(move || optimizer::tweaks::apply_tweaks(changes)).await
+}
+
+#[tauri::command]
+async fn read_crashes() -> Result<optimizer::crashes::CrashReport, String> {
+    run_blocking(optimizer::crashes::read_crashes).await
+}
+
+#[tauri::command]
+async fn list_driver_updates() -> Result<optimizer::drivers::DriverReport, String> {
+    run_blocking(optimizer::drivers::list_driver_updates).await
+}
+
+#[tauri::command]
+async fn install_driver_update(id: String, without_point: bool) -> Result<optimizer::drivers::DriverResult, String> {
+    run_blocking(move || optimizer::drivers::install_driver_update(id, without_point)).await
+}
+
+#[tauri::command]
+async fn autostart_changes() -> Result<Vec<optimizer::watch::AutostartChange>, String> {
+    run_blocking(optimizer::watch::autostart_changes).await
+}
+
+#[tauri::command]
+async fn accept_autostart(items: Vec<optimizer::watch::AutostartChange>) -> Result<(), String> {
+    run_blocking(move || optimizer::watch::accept_autostart(items)).await
+}
+
+#[tauri::command]
+async fn space_history() -> Result<Vec<disk::space_log::SpaceHistory>, String> {
+    run_blocking(disk::space_log::space_history).await
+}
+
+#[tauri::command]
+async fn plan_force_remove(id: String) -> Result<apps::force_remove::ForceRemovePlan, String> {
+    run_blocking(move || apps::force_remove::plan_force_remove(id)).await
+}
+
+#[tauri::command]
+async fn force_remove(id: String, confirmed: apps::force_remove::ConfirmedPlan) -> Result<String, String> {
+    run_blocking(move || apps::force_remove::force_remove(id, confirmed)).await
+}
+
+#[tauri::command]
+async fn install_watch_started() -> Result<Option<String>, String> {
+    run_blocking(apps::install_watch::install_watch_started).await
+}
+
+#[tauri::command]
+async fn start_install_watch() -> Result<String, String> {
+    run_blocking(apps::install_watch::start_install_watch).await
+}
+
+#[tauri::command]
+async fn check_install_watch() -> Result<apps::install_watch::InstallChanges, String> {
+    run_blocking(apps::install_watch::check_install_watch).await
+}
+
+#[tauri::command]
+async fn stop_install_watch() -> Result<(), String> {
+    run_blocking(apps::install_watch::stop_install_watch).await
+}
+
+#[tauri::command]
+async fn recover_status() -> Result<disk::recover::RecoverStatus, String> {
+    run_blocking(disk::recover::recover_status).await
+}
+
+#[tauri::command]
+async fn start_recover(request: disk::recover::RecoverRequest) -> Result<String, String> {
+    run_blocking(move || disk::recover::start_recover(request)).await
+}
+
+#[tauri::command]
+async fn list_menu_items() -> Result<Vec<optimizer::menus::MenuItem>, String> {
+    run_blocking(optimizer::menus::list_menu_items).await
+}
+
+#[tauri::command]
+async fn set_menu_item(id: String, on: bool) -> Result<(), String> {
+    run_blocking(move || optimizer::menus::set_menu_item(&id, on)).await
+}
+
+#[tauri::command]
+async fn read_monitor() -> Result<optimizer::monitor::MonitorReading, String> {
+    run_blocking(optimizer::monitor::read_monitor).await
+}
+
+#[tauri::command]
+async fn free_memory() -> Result<optimizer::monitor::FreedMemory, String> {
+    run_blocking(optimizer::monitor::free_memory).await
+}
+
+#[tauri::command]
+async fn run_repair(id: String) -> Result<optimizer::repair::RepairResult, String> {
+    run_blocking(move || optimizer::repair::run_repair(id)).await
+}
+
 // ==================== 2.6 & 3.6 Security, Trusted Processes & Drive Health ====================
 
 #[tauri::command]
@@ -342,6 +496,16 @@ async fn get_trusted_processes() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn toggle_trusted_process(path: String, trusted: bool) -> Result<Vec<String>, String> {
     run_blocking(move || security::toggle_trusted_process(path, trusted)).await
+}
+
+#[tauri::command]
+async fn list_privacy_traces() -> Result<Vec<security::privacy::PrivacyTrace>, String> {
+    run_blocking(security::privacy::list_privacy_traces).await
+}
+
+#[tauri::command]
+async fn clear_privacy_traces(ids: Vec<String>) -> Result<Vec<security::privacy::TraceResult>, String> {
+    run_blocking(move || security::privacy::clear_privacy_traces(ids)).await
 }
 
 // ==================== Dữ liệu AI ====================
@@ -420,9 +584,11 @@ pub fn run() {
                 let _ = webview.window().show();
             }
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             // System & Overview
             set_language,
+            tray::set_tray,
             get_system_overview,
             get_live_load,
             get_app_icons,
@@ -444,12 +610,18 @@ pub fn run() {
             // Quick Clean & Deep Clean
             scan_quick_clean,
             run_quick_clean,
+            close_item_app,
             preview_clean_item,
             run_dism_cleanup,
             set_auto_temp_schedule,
             // Disk Analyzer & Duplicate Finder
             list_drives,
             scan_directory,
+            list_disk_snapshots,
+            save_disk_snapshot,
+            delete_disk_snapshots,
+            compare_disk_snapshots,
+            get_disk_map,
             cancel_scan,
             get_scan_progress,
             delete_paths,
@@ -489,11 +661,38 @@ pub fn run() {
             list_uwp_apps,
             remove_uwp_apps,
             scan_app_leftovers,
+            // Cập nhật phần mềm, sửa lỗi thường gặp
+            list_app_updates,
+            update_app,
+            list_repairs,
+            run_repair,
+            list_tweaks,
+            apply_tweaks,
+            read_crashes,
+            list_driver_updates,
+            install_driver_update,
+            autostart_changes,
+            accept_autostart,
+            space_history,
+            plan_force_remove,
+            force_remove,
+            install_watch_started,
+            start_install_watch,
+            check_install_watch,
+            stop_install_watch,
+            recover_status,
+            start_recover,
+            list_menu_items,
+            set_menu_item,
+            read_monitor,
+            free_memory,
             // Security & Drive Health
             run_security_audit,
             get_drive_health,
             get_trusted_processes,
             toggle_trusted_process,
+            list_privacy_traces,
+            clear_privacy_traces,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SysSweep");

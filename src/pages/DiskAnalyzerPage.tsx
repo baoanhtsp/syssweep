@@ -12,7 +12,11 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { AskAiButton } from "../components/AskAiButton";
 import { DeleteModeSwitch } from "../components/DeleteModeSwitch";
+import { DiskMap } from "../components/disk/DiskMap";
+import { GrowthPanel } from "../components/disk/GrowthPanel";
+import { SpaceHistoryPanel } from "../components/disk/SpaceHistoryPanel";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
 import { ScanProgress } from "../components/ScanProgress";
@@ -55,6 +59,7 @@ import {
   scanDuplicates,
 } from "../lib/api";
 import { cleanOutcome, cleanSummary, firstProblem } from "../lib/cleanResult";
+import { remembersScans } from "../lib/growth";
 import { splitSmall } from "../lib/smallNodes";
 import {
   markFilesChanged,
@@ -83,7 +88,10 @@ interface DiskAnalyzerPageProps {
   ) => void;
 }
 
-type DiskSubTab = "tree" | "large" | "dev" | "duplicates";
+type DiskSubTab = "tree" | "growth" | "large" | "dev" | "duplicates";
+
+type TreeView = "list" | "tiles" | "rings";
+const TREE_VIEWS: TreeView[] = ["list", "tiles", "rings"];
 
 const MIN_SIZE_OPTIONS = [1, 5, 10, 50];
 const count = (n?: number) => (n === undefined ? undefined : fmtNumber(n));
@@ -125,8 +133,10 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
   const scanResult = scanMemory === "dropped" ? null : scanMemory;
   const [scanning, setScanning] = useState(false);
   const [scanPath, setScanPath] = useState("");
+  const [scanCount, setScanCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [subTab, setSubTab] = useRemembered<DiskSubTab>("disk.tab", "tree");
+  const [treeView, setTreeView] = useRemembered<TreeView>("disk.view", "list");
   const [permanent, setPermanent] = useState(false);
   const [selectedDevPaths, setSelectedDevPaths] = useState<Set<string>>(new Set());
 
@@ -169,10 +179,11 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
     setError(null);
     setSelectedDevPaths(new Set());
     try {
-      const res = await scanDirectory(targetPath);
+      const res = await scanDirectory(targetPath, remembersScans(localStorage));
       if (run !== scanRun.current) return;
       setScanMemory(res);
       setCurrentPath(res.rootPath);
+      setScanCount(run);
     } catch (err) {
       if (run === scanRun.current && !isScanCancelled(err)) setError(extractErrorMessage(err));
     } finally {
@@ -320,14 +331,18 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
 
   const activeDriveLetter = currentPath.slice(0, 2).toUpperCase();
 
-  const deleteButton = (path: string, locked?: boolean) =>
-    locked ? (
-      <span className="w-7 shrink-0" />
-    ) : (
-      <IconButton danger label={t("common.delete")} onClick={() => confirmDelete([path])}>
-        <Trash2 className="w-4 h-4" />
-      </IconButton>
-    );
+  const deleteButton = (path: string, size: number, locked?: boolean) => (
+    <span className="flex items-center gap-1 shrink-0">
+      <AskAiButton path={path} size={fmtBytes(size)} />
+      {locked ? (
+        <span className="w-7 shrink-0" />
+      ) : (
+        <IconButton danger label={t("common.delete")} onClick={() => confirmDelete([path])}>
+          <Trash2 className="w-4 h-4" />
+        </IconButton>
+      )}
+    </span>
+  );
 
   const lockNote = (text: string) => (
     <p className={`px-4 py-2 flex items-center gap-2 text-xs ${MUTED}`}>
@@ -364,7 +379,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
             value={fmtBytes(node.sizeBytes)}
             date={fmtDateTime(node.lastModified)}
             onOpen={() => void handleOpenExplorer(node.path)}
-            trailing={deleteButton(node.path, node.isProtected)}
+            trailing={deleteButton(node.path, node.sizeBytes, node.isProtected)}
           >
             <span className="hidden md:flex items-center gap-2 w-48 shrink-0" title={t("disk.share")}>
               <span className="flex-1">
@@ -410,7 +425,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
           value={fmtBytes(file.sizeBytes)}
           date={fmtDateTime(file.lastModified)}
           onOpen={() => void handleOpenExplorer(file.path)}
-          trailing={deleteButton(file.path, file.isProtected)}
+          trailing={deleteButton(file.path, file.sizeBytes, file.isProtected)}
         />
       ))}
     </>
@@ -461,7 +476,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
           value={fmtBytes(entry.sizeBytes)}
           date={`${fmtNumber(entry.fileCount)} ${t("common.files", entry.fileCount)}`}
           onOpen={() => void handleOpenExplorer(entry.path)}
-          trailing={deleteButton(entry.path, entry.isProtected)}
+          trailing={deleteButton(entry.path, entry.sizeBytes, entry.isProtected)}
         />
       );
     };
@@ -644,6 +659,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
           onChange={setSubTab}
           tabs={[
             { id: "tree", label: t("disk.tabTree"), count: count(scanResult?.children.length) },
+            { id: "growth", label: t("disk.tabGrowth") },
             { id: "large", label: t("disk.tabLarge"), count: count(scanResult?.largeFiles.length) },
             { id: "dev", label: t("disk.tabDev"), count: count(scanResult?.devJunkFolders.length) },
             { id: "duplicates", label: t("disk.tabDup"), count: count(dupResult?.duplicateGroupCount) },
@@ -669,6 +685,23 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
 
       {subTab === "duplicates" ? (
         renderDuplicates()
+      ) : subTab === "growth" ? (
+        <>
+          {scanning && (
+            <div className={CARD}>
+              <ScanProgress kind="disk" path={scanPath} />
+            </div>
+          )}
+          <GrowthPanel
+            currentPath={currentPath}
+            scanStamp={scanResult ? String(scanCount) : ""}
+            onScan={(path) => void runScan(path)}
+            onOpen={(path) => void handleOpenExplorer(path)}
+            onConfirm={onConfirm}
+            onToast={onToast}
+          />
+          <SpaceHistoryPanel />
+        </>
       ) : (
         <section className={CARD}>
           {currentPath && (
@@ -733,7 +766,33 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
                   )}
                 </p>
               )}
-              {subTab === "tree" ? (
+              {subTab === "tree" && (
+                <div className="px-4 py-2 flex gap-1">
+                  {TREE_VIEWS.map((view) => (
+                    <button
+                      key={view}
+                      type="button"
+                      aria-pressed={treeView === view}
+                      onClick={() => setTreeView(view)}
+                      className={`px-3 py-1 rounded-lg text-sm cursor-pointer ${
+                        treeView === view
+                          ? `bg-slate-100 dark:bg-zinc-800 font-semibold ${STRONG}`
+                          : `${MUTED} hover:bg-slate-50 dark:hover:bg-zinc-800/50`
+                      }`}
+                    >
+                      {t(`disk.map.${view}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {subTab === "tree" && treeView !== "list" ? (
+                <DiskMap
+                  path={scanResult.rootPath}
+                  stamp={String(scanCount)}
+                  shape={treeView}
+                  onOpen={(path) => void runScan(path)}
+                />
+              ) : subTab === "tree" ? (
                 scanResult.children.length > 0 ? renderTree(scanResult) : <Empty>{t("disk.emptyTree")}</Empty>
               ) : subTab === "large" ? (
                 scanResult.largeFiles.length > 0 ? renderLarge(scanResult) : <Empty>{t("disk.emptyLarge")}</Empty>

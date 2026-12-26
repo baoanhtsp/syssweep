@@ -15,7 +15,12 @@ interface SidebarProps {
   onOpenSettings: () => void;
 }
 
-const PAGES: PageId[] = ["dashboard", "clean", "disk", "ai", "optimize", "apps", "security", "exclusions"];
+const GROUPS: { title?: "nav.group.clean" | "nav.group.system" | "nav.group.safe"; pages: PageId[] }[] = [
+  { pages: ["dashboard"] },
+  { title: "nav.group.clean", pages: ["clean", "disk", "ai"] },
+  { title: "nav.group.system", pages: ["monitor", "optimize", "tweaks", "repair", "apps"] },
+  { title: "nav.group.safe", pages: ["security", "privacy", "exclusions"] },
+];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
@@ -52,27 +57,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Primary Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto [@media(max-height:720px)]:py-2 [@media(max-height:720px)]:space-y-0.5" aria-label={t("nav.label")}>
-        {PAGES.map((page) => {
-          const { icon, tile, active } = PAGE_THEME[page];
-          const isActive = activePage === page;
-          return (
-            <button
-              key={page}
-              type="button"
-              onClick={() => onNavigate(page)}
-              aria-current={isActive ? "page" : undefined}
-              className={`w-full flex items-center gap-3 px-2.5 py-2 [@media(max-height:720px)]:py-1 rounded-xl text-[13.5px] transition-colors duration-150 cursor-pointer ${
-                isActive
-                  ? `${active} font-semibold`
-                  : "font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70"
-              }`}
-            >
-              <IconTile icon={icon} tile={tile} size="sm" />
-              <span className="truncate">{t(`nav.${page}`)}</span>
-            </button>
-          );
-        })}
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto [@media(max-height:860px)]:py-2 [@media(max-height:860px)]:space-y-0.5" aria-label={t("nav.label")}>
+        {GROUPS.map(({ title, pages }) => (
+          <div
+            key={title ?? "top"}
+            role="group"
+            aria-label={title && t(title)}
+            className="space-y-1 [@media(max-height:860px)]:space-y-0.5"
+          >
+            {title && (
+              <p
+                aria-hidden="true"
+                className="px-2.5 pt-2 [@media(max-height:860px)]:pt-1 text-xs font-medium text-slate-600 dark:text-zinc-400"
+              >
+                {t(title)}
+              </p>
+            )}
+            {pages.map((page) => {
+              const { icon, tile, active } = PAGE_THEME[page];
+              const isActive = activePage === page;
+              return (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => onNavigate(page)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`w-full flex items-center gap-3 px-2.5 py-2 [@media(max-height:860px)]:py-0.5 rounded-xl text-[13.5px] transition-colors duration-150 cursor-pointer ${
+                    isActive
+                      ? `${active} font-semibold`
+                      : "font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70"
+                  }`}
+                >
+                  <IconTile icon={icon} tile={tile} size="sm" />
+                  <span className="truncate">{t(`nav.${page}`)}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Status & Controls Footer */}

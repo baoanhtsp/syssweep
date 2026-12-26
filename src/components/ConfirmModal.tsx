@@ -91,10 +91,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ options, onClose }) 
                 {options.items.map((item, idx) => (
                   <div
                     key={`${item}-${idx}`}
-                    className="text-xs font-mono text-slate-700 dark:text-zinc-300 break-all flex items-start gap-2"
+                    className="text-xs font-mono text-slate-700 dark:text-zinc-300 flex items-start gap-2"
                   >
                     <span className="text-slate-600 dark:text-zinc-600 select-none">•</span>
-                    <span>{item}</span>
+                    <span className="min-w-0 break-words">{item}</span>
                   </div>
                 ))}
               </div>

@@ -1,6 +1,6 @@
 [package]
 name = "syssweep"
-version = "1.9.0"
+version = "2.0.0"
 description = "SysSweep — Windows 10/11 Cleaner, Boot Optimizer & Security Inspector"
 authors = ["Bao Anh"]
 edition = "2021"
@@ -13,7 +13,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 rayon = "1.10"
@@ -31,19 +31,30 @@ windows-sys = { version = "0.59", features = [
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Networking_WinSock",
+  "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_Storage_FileSystem",
   "Win32_Storage_Vhd",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_IO",
+  "Win32_System_Ioctl",
   "Win32_System_Kernel",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
   "Win32_System_Environment",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Performance",
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
   "Win32_UI_Shell",
+  "Wdk_Graphics_Direct3D",
   "Wdk_System_SystemInformation",
   "Wdk_System_Threading",
   "Win32_UI_WindowsAndMessaging",

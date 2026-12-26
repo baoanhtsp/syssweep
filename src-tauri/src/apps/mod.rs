@@ -1,5 +1,9 @@
+pub mod force_remove;
+pub mod install_watch;
+mod last_used;
 mod source;
 mod uninstall;
+pub mod updates;
 
 pub use uninstall::uninstall_win32_app;
 
@@ -47,6 +51,10 @@ pub struct Win32App {
     pub work_related: bool,
     /// Tệp có hình của phần mềm; rỗng khi không tìm thấy.
     pub icon_source: String,
+    /// Lần người dùng mở gần nhất; `None` là Windows không ghi lại, không phải chưa từng dùng.
+    pub last_used: Option<String>,
+    /// Trình gỡ đã mất: chỉ còn cách dọn bằng `force_remove`.
+    pub uninstaller_missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +267,7 @@ fn scan_uninstall_hive(
     scope_label: &str,
     subkey: &str,
     access: u32,
+    launches: &last_used::Launches,
     seen: &mut HashSet<String>,
     out: &mut Vec<Win32App>,
 ) {
@@ -326,15 +335,14 @@ fn scan_uninstall_hive(
         let (tag, tag_reason) =
             classify_win32_tag(&display_name, &publisher, size_bytes, install_date.as_deref());
 
+        let icon = reg_query_string(app_key.0, "DisplayIcon").unwrap_or_default();
+        let folder = reg_query_string(app_key.0, "InstallLocation").unwrap_or_default();
         out.push(Win32App {
             id: format!("{scope_label}::{key_name}"),
             work_related: is_work_app(&display_name, &uninstall_string),
-            icon_source: source::icon_source(
-                &display_name,
-                &reg_query_string(app_key.0, "DisplayIcon").unwrap_or_default(),
-                &reg_query_string(app_key.0, "InstallLocation").unwrap_or_default(),
-                &uninstall_string,
-            ),
+            uninstaller_missing: force_remove::is_offered(&display_name, &uninstall_string),
+            last_used: launches.last_used(&display_name, &icon, &folder),
+            icon_source: source::icon_source(&display_name, &icon, &folder, &uninstall_string),
             name: display_name,
             publisher,
             version,
@@ -386,10 +394,11 @@ fn install_folders_of(location: &str, uninstall: &str) -> Vec<String> {
 }
 
 pub fn list_win32_apps() -> Result<Vec<Win32App>, String> {
+    let launches = last_used::read_launches();
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for (label, root, subkey, access) in UNINSTALL_HIVES {
-        scan_uninstall_hive(root, label, subkey, access, &mut seen, &mut apps);
+        scan_uninstall_hive(root, label, subkey, access, &launches, &mut seen, &mut apps);
     }
 
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -1008,7 +1017,10 @@ fn is_recent(newest: Option<SystemTime>, now: SystemTime, days: u64) -> bool {
 /// (PATH, ANDROID_HOME, ChocolateyInstall...), và tệp chạy còn tồn tại mà dịch vụ, mục khởi động,
 /// lịch chạy hay lối tắt trỏ tới. Lối tắt cũ trỏ tới tệp đã mất thì không tính. Tính cả tệp của
 /// trình điều khiển: có phần mềm để trình điều khiển trong ProgramData (CPUID đi kèm iCUE).
-fn collect_in_use_paths() -> Result<Vec<String>, String> {
+///
+/// `with_shortcuts`: lối tắt có tính là đang dùng không. Lúc xóa hẳn một phần mềm thì không, vì lối
+/// tắt của chính nó cũng bị xóa theo.
+fn collect_in_use_paths(with_shortcuts: bool) -> Result<Vec<String>, String> {
     let mut paths: Vec<String> = std::env::vars_os()
         .flat_map(|(_, v)| {
             v.to_string_lossy()
@@ -1028,15 +1040,16 @@ $cmds = @(Get-CimInstance Win32_Service | ForEach-Object PathName) +
 $dirs = 'Programs','CommonPrograms','DesktopDirectory','CommonDesktopDirectory' | ForEach-Object { [Environment]::GetFolderPath($_) }
 $dirs += Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
 $shell = New-Object -ComObject WScript.Shell
-$cmds += @(Get-ChildItem -LiteralPath ($dirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) -Filter *.lnk -Recurse -ErrorAction SilentlyContinue |
+$links = @(Get-ChildItem -LiteralPath ($dirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) -Filter *.lnk -Recurse -ErrorAction SilentlyContinue |
   ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath })
 $cmds | Where-Object { $_ } | ForEach-Object { 'C|' + [Environment]::ExpandEnvironmentVariables($_) } | Sort-Object -Unique
+$links | Where-Object { $_ } | ForEach-Object { 'L|' + [Environment]::ExpandEnvironmentVariables($_) } | Sort-Object -Unique
 "#,
     )?;
     for line in out.lines().map(str::trim) {
         if let Some(path) = line.strip_prefix("P|") {
             paths.push(path.to_lowercase());
-        } else if let Some(exe) = line.strip_prefix("C|").and_then(command_exe) {
+        } else if let Some(exe) = line.strip_prefix("C|").or(line.strip_prefix("L|").filter(|_| with_shortcuts)).and_then(command_exe) {
             if Path::new(&exe).is_file() {
                 paths.push(exe);
             }
@@ -1214,7 +1227,7 @@ pub fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
         scan_roots.push(("ProgramData", prog_data));
     }
 
-    let in_use = collect_in_use_paths()?;
+    let in_use = collect_in_use_paths(true)?;
     let mut candidates: Vec<(&'static str, String, PathBuf)> = Vec::new();
     for (location, root) in scan_roots {
         let Ok(rd) = fs::read_dir(&root) else {

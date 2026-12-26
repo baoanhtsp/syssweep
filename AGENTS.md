@@ -5,7 +5,7 @@ SysSweep là ứng dụng tối ưu, dọn rác, phân tích ổ đĩa, quản l
 
 ## Kiến trúc thư mục
 - `docs/`: tài liệu thiết kế (`SPEC.md`). Không tạo tệp tài liệu/nháp ở gốc kho.
-- `src/`: mã nguồn Frontend React + TypeScript + Tailwind CSS (8 trang, i18n Việt/Anh, Dark/Light).
+- `src/`: mã nguồn Frontend React + TypeScript + Tailwind CSS (9 trang, i18n Việt/Anh, Dark/Light).
 - `src-tauri/`: mã nguồn Backend Rust + cấu hình Tauri v2 (`src/util`, `src/cleaner`, `src/disk`, `src/optimizer`, `src/apps`, `src/security`).
 
 ## Quy tắc an toàn bắt buộc

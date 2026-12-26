@@ -1,5 +1,8 @@
 pub mod ai_temp;
 pub mod breakdown;
+pub mod growth;
+pub mod recover;
+pub mod space_log;
 
 use crate::{tr, trs};
 use crate::apps::installed_folders;
@@ -413,6 +416,8 @@ struct DiskWalk {
     /// Thư mục của phần mềm đang cài, xem `apps::installed_folders`.
     installed: Vec<String>,
     found: Mutex<ScanFindings>,
+    /// Để so với lần quét sau, xem `growth`.
+    seen: Mutex<Vec<growth::Seen>>,
 }
 
 /// Phần mềm đang cài mà `path` nằm trong đó, hoặc nằm bên trong `path`.
@@ -451,12 +456,22 @@ fn name_of(path: &Path) -> String {
 }
 
 impl DiskWalk {
+    fn note_size(&self, path: &Path, size: u64, is_file: bool) {
+        let floor = if is_file { LARGE_FILE_THRESHOLD_BYTES } else { growth::MIN_DIR_BYTES };
+        if size >= floor {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push(growth::Seen { path: path.to_path_buf(), size, is_file });
+            }
+        }
+    }
+
     fn blocked(&self, path: &Path) -> bool {
         (self.is_blocked)(path) || installed_app_at(path, &self.installed).is_some()
     }
 
     fn file(&self, path: &Path, md: &fs::Metadata, in_project: bool) -> WalkTotals {
         let size = md.len();
+        self.note_size(path, size, true);
         if size >= LARGE_FILE_THRESHOLD_BYTES && !in_project && !self.blocked(path) {
             if let Ok(mut found) = self.found.lock() {
                 found.large_files.push(LargeFileEntry {
@@ -491,6 +506,7 @@ impl DiskWalk {
                 });
             }
         }
+        self.note_size(path, totals.bytes, false);
         totals.dirs += 1;
         totals.holds_protected |= in_project || blocked;
         totals
@@ -553,7 +569,7 @@ fn resolve_scan_root(raw: &str) -> Result<PathBuf, String> {
         .unwrap_or(typed))
 }
 
-pub fn scan_directory(path: String) -> Result<DiskScanResult, String> {
+pub fn scan_directory(path: String, remember: bool) -> Result<DiskScanResult, String> {
     let started = Instant::now();
     let ticket = DISK_SCAN.begin();
     ensure_exclusions_ready()?;
@@ -576,6 +592,7 @@ pub fn scan_directory(path: String) -> Result<DiskScanResult, String> {
         is_blocked: is_excluded_or_protected,
         installed: installed_folders(),
         found: Mutex::new(ScanFindings::default()),
+        seen: Mutex::default(),
     };
     let scanned: Vec<(DiskNode, WalkTotals)> = entries
         .par_iter()
@@ -612,6 +629,12 @@ pub fn scan_directory(path: String) -> Result<DiskScanResult, String> {
     }
     children.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
 
+    growth::remember_scan(
+        &root,
+        walk.seen.into_inner().unwrap_or_default(),
+        (totals.bytes, totals.files, totals.unreadable),
+        remember,
+    );
     let ScanFindings { mut large_files, mut dev_junk } = walk.found.into_inner().unwrap_or_default();
     large_files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
     large_files.truncate(30);
@@ -1377,11 +1400,11 @@ mod tests {
         let deep = (0..12).map(|i| format!("t{i}")).collect::<Vec<_>>().join("\\");
         t.file(&format!(r"{deep}\cuoi.txt"), "0123456789");
         t.file("dau.txt", "01234");
-        let r = scan_directory(t.0.to_string_lossy().to_string()).unwrap();
+        let r = scan_directory(t.0.to_string_lossy().to_string(), false).unwrap();
         assert_eq!((r.total_bytes, r.total_files, r.total_dirs), (15, 2, 12));
         assert_eq!(r.unreadable_dirs, 0);
         assert_eq!(r.children[0].size_bytes, 10);
-        assert!(scan_directory(t.0.join("khong-co").to_string_lossy().to_string()).is_err());
+        assert!(scan_directory(t.0.join("khong-co").to_string_lossy().to_string(), false).is_err());
     }
 
     #[test]
@@ -1442,6 +1465,7 @@ mod tests {
             installed: Vec::new(),
             is_blocked: |p| p.ends_with("ho-so") || p.components().any(|c| c.as_os_str() == "khoa"),
             found: Mutex::new(ScanFindings::default()),
+            seen: Mutex::default(),
         };
         let root = t.0.join("ho-so");
         let totals = walk.dir(&root, &fs::metadata(&root).unwrap(), false, false);
@@ -1460,7 +1484,7 @@ mod tests {
         let source = t.file(r"ngoai\kho\src\a.rs", 0);
         t.file(r"rac\b.txt", 0);
 
-        let scan = scan_directory(t.0.to_string_lossy().to_string()).unwrap();
+        let scan = scan_directory(t.0.to_string_lossy().to_string(), false).unwrap();
         let locked = |name: &str| scan.children.iter().find(|c| c.name == name).unwrap().is_protected;
         assert!(locked("ngoai") && !locked("rac"));
 

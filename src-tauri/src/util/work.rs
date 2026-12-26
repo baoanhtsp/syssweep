@@ -54,7 +54,13 @@ const DEV_APP_WORDS: &[&str] = &[
 const DEV_CLEANABLE: &[&str] = &[
     "appdata\\roaming\\code\\cache\\",
     "appdata\\roaming\\code\\cacheddata\\",
+    "appdata\\roaming\\code\\code cache\\",
+    "appdata\\roaming\\code\\gpucache\\",
+    "appdata\\roaming\\code\\cachedextensionvsixs\\",
     "appdata\\local\\uv\\cache\\",
+    ".cargo\\registry\\cache\\",
+    ".gradle\\caches\\",
+    ".gradle\\daemon\\",
 ];
 
 const DEV_PROCESSES: &[&str] = &[
@@ -93,7 +99,9 @@ fn is_container(norm: &str) -> bool {
     }
     let in_drive = &norm[3..];
     let Some(rest) = in_drive.strip_prefix("users") else {
-        return in_drive == "windows\\temp";
+        // Lỡ gõ `git init` trong cửa sổ Admin thì System32 có `.git`. Nơi này vốn đã khóa cả thư mục,
+        // chỉ hàng đợi in bên trong là dọn được.
+        return matches!(in_drive, "windows\\temp" | "windows\\system32");
     };
     match rest.strip_prefix('\\').and_then(|r| r.split_once('\\')) {
         None => true,

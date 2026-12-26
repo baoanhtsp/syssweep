@@ -1,11 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import { Download, ExternalLink, Languages, Monitor, Moon, Sun, X } from "lucide-react";
 import { version } from "../../package.json";
 import { useI18n, useTheme, type Theme } from "../i18n";
 import { extractErrorMessage, openProjectPage, type ProjectPage } from "../lib/api";
+import { keepsTray, saveTray } from "../lib/tray";
 import type { ToastKind } from "../types/api";
 import { Dialog } from "./Dialog";
-import { IconButton, MUTED, SECONDARY, STRONG } from "./ui";
+import { IconButton, MUTED, SECONDARY, STRONG, Switch } from "./ui";
 
 const THEMES = [
   { id: "light", icon: Sun },
@@ -32,6 +33,12 @@ export const SettingsDialog: React.FC<{
 }> = ({ onClose, onToast }) => {
   const { t, lang, toggleLang } = useI18n();
   const { theme, setTheme } = useTheme();
+  const [tray, setTray] = useState(() => keepsTray(localStorage));
+  const toggleTray = async () => {
+    const error = await saveTray(localStorage, !tray);
+    if (error) onToast("error", t("settings.tray"), error);
+    else setTray(!tray);
+  };
 
   return (
     <Dialog labelledBy="settings-title" onClose={onClose} className="max-w-lg">
@@ -71,6 +78,13 @@ export const SettingsDialog: React.FC<{
               </button>
             ))}
           </div>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className={`text-sm font-semibold ${STRONG}`}>{t("settings.tray")}</h3>
+            <p className={`text-xs ${MUTED}`}>{t("settings.trayHint")}</p>
+          </div>
+          <Switch on={tray} label={t("settings.tray")} onClick={() => void toggleTray()} />
         </div>
       </div>
       <div className="p-5 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-950/40">

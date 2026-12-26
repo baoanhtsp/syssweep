@@ -26,6 +26,7 @@ import { CareDialog } from "../components/CareDialog";
 import { DiskDonut } from "../components/dashboard/DiskDonut";
 import { FreedByMonth } from "../components/dashboard/FreedByMonth";
 import { LiveCharts } from "../components/dashboard/LiveCharts";
+import { NewAutostart } from "../components/dashboard/NewAutostart";
 import { ScoreRing } from "../components/dashboard/ScoreRing";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { IconTile } from "../components/IconTile";
@@ -462,6 +463,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </Section>
             </div>
           </div>
+
+          <NewAutostart onOpen={(tab) => onNavigate("optimize", tab)} />
 
           {procReport?.highCpuAlert && <Note>{procReport.highCpuAlert}</Note>}
 

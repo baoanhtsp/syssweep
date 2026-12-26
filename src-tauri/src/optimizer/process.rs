@@ -5,13 +5,17 @@ use crate::util::{from_wide_slice, needs_admin, windows_dir};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ACCESS_DENIED, FILETIME, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, GetLastError, BOOL, ERROR_ACCESS_DENIED, FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM,
     WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
     GetProcessTimes, IsProcessCritical, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
@@ -263,6 +267,36 @@ fn check_same_process(
 
 /// Dừng đúng tiến trình đã xác nhận: so danh tính và dừng trên cùng một handle, nên giữa
 /// hai bước Windows không thể cấp lại PID cho chương trình khác.
+/// Nhờ các chương trình này tự đóng, giống bấm nút X; phần mềm vẫn hỏi lưu như thường. Không bao giờ
+/// ép dừng. Trả `true` khi không còn chương trình nào chạy sau tối đa `wait`.
+pub fn ask_to_close(exe_names: &[&str], wait: Duration) -> bool {
+    let running = || -> Vec<u32> {
+        let all = super::cpu::running_processes().unwrap_or_default();
+        all.into_iter().filter(|(_, name)| exe_names.contains(&name.to_lowercase().as_str())).map(|(pid, _)| pid).collect()
+    };
+    unsafe extern "system" fn close_if_listed(window: HWND, pids: LPARAM) -> BOOL {
+        let pids = &*(pids as *const Vec<u32>);
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        if pids.contains(&pid) && IsWindowVisible(window) != 0 {
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+        1
+    }
+    let pids = running();
+    unsafe { EnumWindows(Some(close_if_listed), &pids as *const Vec<u32> as LPARAM) };
+    let until = Instant::now() + wait;
+    loop {
+        if running().is_empty() {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
 pub fn terminate_process(
     pid: u32,
     name: &str,
@@ -392,6 +426,22 @@ mod tests {
             assert!(check_same_process("vlc", &seen, &other).is_err());
         }
         assert!(check_same_process("word", &seen, &seen).is_err());
+    }
+
+    #[test]
+    #[ignore = "mở một cửa sổ thật trong chốc lát"]
+    fn a_program_closes_itself_when_asked() {
+        let dir = std::env::temp_dir().join(format!("SysSweepThu-dong-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("syssweepthu.exe");
+        std::fs::copy(windows_dir().join(r"System32\charmap.exe"), &exe).unwrap();
+        let mut child = std::process::Command::new(&exe).spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let closed = ask_to_close(&["syssweepthu.exe"], Duration::from_secs(8));
+        let _ = child.kill();
+        let _ = child.wait();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(closed);
     }
 
     #[test]

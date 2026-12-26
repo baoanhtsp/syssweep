@@ -25,7 +25,7 @@ test("mọi câu của phần Rust đều có bản tiếng Anh", () => {
       .replaceAll("\r\n", "\n")
       .replace(/^#\[cfg\(test\)\]\n(pub )?(mod|fn)[\s\S]*?^\}$/gm, "")
       .replace(/^\s*\/\/.*$/gm, "");
-    const pairs = new RegExp(String.raw`\btrs?!\(\s*(${STRING})\s*,\s*(${STRING})`, "g");
+    const pairs = new RegExp(String.raw`(?:\btrs?!|\b(?:name|note): )\(\s*(${STRING})\s*,\s*(${STRING})`, "g");
     const rest = code.replace(pairs, (_all, _vi, en: string) => (VIETNAMESE.test(en) ? en : ""));
     for (const [text] of rest.matchAll(new RegExp(STRING, "g"))) {
       if (VIETNAMESE.test(text)) missing.push(`${file}: ${text.slice(0, 80)}`);

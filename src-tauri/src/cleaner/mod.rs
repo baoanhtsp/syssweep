@@ -1,5 +1,9 @@
+mod rules;
+
+use crate::optimizer::cpu::running_processes;
+use crate::optimizer::process::ask_to_close;
 use crate::util::safe_delete::{
-    clean_contents, cutoff_for, goes_through_link, is_old, measure_contents, DeleteOptions, Tally,
+    clean_contents, cutoff_for, goes_through_link, is_old, delete_path, measure_contents, DeleteOptions, Tally,
 };
 use crate::{tr, trs};
 use crate::util::work::{self, is_project_dir};
@@ -57,6 +61,8 @@ pub struct CleanItem {
     pub recommended: bool,
     pub requires_admin: bool,
     pub warning_note: Option<String>,
+    /// Phần mềm đang mở, phải đóng rồi mới dọn được mục này.
+    pub open_app: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +139,8 @@ struct CleanTargetSpec {
     requires_admin: bool,
     warning_note: Option<String>,
     is_recycle_bin: bool,
+    /// Tên tệp chạy (chữ thường) của phần mềm phải đóng trước khi dọn.
+    close_first: &'static [&'static str],
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -169,7 +177,8 @@ fn collect_chromium_cache_paths(user_data_dir: PathBuf) -> Vec<PathBuf> {
     }
 
     // ONLY cache directories; NEVER touch Cookies, Login Data, History, Bookmarks, Web Data, etc.
-    const SAFE_CACHE_SUBDIRS: [&str; 4] = ["Cache", "Code Cache", "GPUCache", "DawnCache"];
+    const SAFE_CACHE_SUBDIRS: [&str; 6] =
+        ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache"];
 
     let mut profile_dirs = Vec::new();
     if let Ok(entries) = fs::read_dir(&user_data_dir) {
@@ -233,18 +242,25 @@ fn collect_firefox_cache_paths(profiles_root: PathBuf) -> Vec<PathBuf> {
     results
 }
 
-fn existing_non_reparse_dirs(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
+/// Thư mục hoặc tệp có thật, không phải liên kết.
+fn existing_targets(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
     candidates
         .into_iter()
         .filter(|p| {
             fs::symlink_metadata(p)
-                .map(|md| !is_reparse_point(&md) && md.is_dir())
+                .map(|md| !is_reparse_point(&md))
                 .unwrap_or(false)
         })
         .collect()
 }
 
 fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
+    let mut all = builtin_targets(temp_orphaned_sids);
+    all.extend(rules::targets());
+    all
+}
+
+fn builtin_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
     let local = env_path("LOCALAPPDATA").unwrap_or_else(|| PathBuf::from(r"C:\Users\Default\AppData\Local"));
     let roaming = env_path("APPDATA").unwrap_or_else(|| PathBuf::from(r"C:\Users\Default\AppData\Roaming"));
     let program_data = env_path("ProgramData").unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
@@ -287,6 +303,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: temp_warning,
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "windows_temp",
@@ -301,6 +318,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: true,
             warning_note: None,
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "crash_dumps",
@@ -320,6 +338,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: None,
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "recent_custom",
@@ -339,6 +358,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
                 ),
             ),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "nvidia_dxcache",
@@ -353,6 +373,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: None,
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "recycle_bin",
@@ -367,6 +388,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: Some(tr!("Không thể hoàn tác sau khi làm rỗng Thùng rác", "Emptying the Recycle Bin cannot be undone")),
             is_recycle_bin: true,
+            close_first: &[],
         },
         // ========== WINDOWS DEEP (ADMIN) ==========
         CleanTargetSpec {
@@ -387,6 +409,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
                 ),
             ),
             is_recycle_bin: false,
+            close_first: &[],
         },
         // ========== BROWSERS ==========
         CleanTargetSpec {
@@ -402,6 +425,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: browser_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "edge_cache",
@@ -416,6 +440,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: browser_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "coccoc_cache",
@@ -427,6 +452,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: browser_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "brave_cache",
@@ -438,6 +464,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: browser_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "firefox_cache",
@@ -449,6 +476,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: browser_note,
             is_recycle_bin: false,
+            close_first: &[],
         },
         // ========== DEV & AI ==========
         CleanTargetSpec {
@@ -464,6 +492,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: dev_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "npm_cache",
@@ -481,6 +510,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: dev_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "pnpm_cache",
@@ -495,6 +525,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: dev_note.clone(),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "uv_cache",
@@ -513,6 +544,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
                 "Cannot run from an Admin window. uv's Python environments are kept"
             )),
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "nuget_cache",
@@ -527,6 +559,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: false,
             warning_note: dev_note,
             is_recycle_bin: false,
+            close_first: &[],
         },
         CleanTargetSpec {
             id: "vscode_cache",
@@ -536,11 +569,14 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
                 "Cache tạm của VS Code. Thư mục của Claude, Codex, Antigravity và các AI khác luôn được giữ nguyên",
                 "VS Code temporary cache. Folders of Claude, Codex, Antigravity and other AI tools are always kept"
             ),
-            paths: vec![roaming.join(r"Code\Cache"), roaming.join(r"Code\CachedData")],
+            paths: ["Cache", "CachedData", "Code Cache", "GPUCache", "CachedExtensionVSIXs"]
+                .map(|sub| roaming.join("Code").join(sub))
+                .to_vec(),
             recommended: false,
             requires_admin: false,
             warning_note: Some(tr!("Đóng VS Code trước khi dọn", "Close VS Code before cleaning")),
             is_recycle_bin: false,
+            close_first: &[],
         },
     ]
 }
@@ -549,6 +585,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
 fn min_age_for(item_id: &str, min_age_hours: u32) -> u32 {
     match item_id {
         "user_temp" | "windows_temp" | "crash_dumps" => min_age_hours,
+        "windows_logs" => min_age_hours.max(24),
         _ => 0,
     }
 }
@@ -578,6 +615,93 @@ fn query_recycle_bin() -> (u64, u64) {
 }
 
 const UPDATE_CACHE_ID: &str = "windows_update_cache";
+const DELIVERY_CACHE_ID: &str = "delivery_cache";
+const OLD_WINDOWS_ID: &str = "old_windows";
+
+/// Chỗ do Windows quản: đo bằng tay nhưng chỉ dọn bằng công cụ của Windows.
+fn is_cleaned_by_windows(id: &str) -> bool {
+    matches!(id, DELIVERY_CACHE_ID | OLD_WINDOWS_ID)
+}
+
+/// Chỉ bật đúng các mục cần trong Disk Cleanup, chạy xong thì trả lại lựa chọn cũ của máy.
+const OLD_WINDOWS_SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
+$root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'
+$flag = 'StateFlags0917'
+$wanted = 'Previous Installations', 'Temporary Setup Files', 'Windows ESD installation files', 'Upgrade Discarded Files'
+Get-ChildItem $root | ForEach-Object { Remove-ItemProperty -LiteralPath $_.PSPath -Name $flag -ErrorAction SilentlyContinue }
+try {
+    foreach ($name in $wanted) {
+        $key = Join-Path $root $name
+        if (Test-Path -LiteralPath $key) { New-ItemProperty -LiteralPath $key -Name $flag -Value 2 -PropertyType DWord -Force | Out-Null }
+    }
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cleanmgr.exe') -ArgumentList '/sagerun:917' -Wait
+} finally {
+    foreach ($name in $wanted) {
+        Remove-ItemProperty -LiteralPath (Join-Path $root $name) -Name $flag -ErrorAction SilentlyContinue
+    }
+}"#;
+
+fn clean_with_windows(id: &str, paths: &[PathBuf], admin: bool) -> Result<Tally, String> {
+    if !admin {
+        return Err(needs_admin(tr!("Mục này cần quyền Admin", "This item needs Admin rights")));
+    }
+    let script = if id == OLD_WINDOWS_ID {
+        OLD_WINDOWS_SCRIPT
+    } else {
+        "$ErrorActionPreference = 'Stop'\nDelete-DeliveryOptimizationCache -Force"
+    };
+    let measure = || paths.iter().map(|p| measure_folder(p)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let before = measure();
+    run_powershell_timeout(script, Duration::from_secs(3600))
+        .map_err(|e| tr!("Windows chưa dọn được mục này: {e}", "Windows could not clean this item: {e}"))?;
+    let after = measure();
+    if before.1 > 0 && after.1 >= before.1 {
+        return Err(tr!("Windows đã chạy lệnh dọn nhưng không xóa tệp nào", "Windows ran its cleanup but removed no files"));
+    }
+    Ok(Tally {
+        bytes: before.0.saturating_sub(after.0),
+        files: before.1.saturating_sub(after.1),
+        ..Tally::default()
+    })
+}
+
+/// Phần mềm trong `close_first` đang chạy, theo tên tệp chạy.
+pub(crate) fn open_app(close_first: &[&str], running: &[String]) -> Option<String> {
+    close_first.iter().find(|exe| running.iter().any(|r| r == *exe)).map(|exe| exe.to_string())
+}
+
+/// Nhờ phần mềm đang giữ mục này tự đóng. Công cụ lập trình thì không, vì có thể đang chạy dự án. Tên chương trình lấy từ danh mục, không nhận từ giao diện.
+pub fn close_item_app(item_id: String) -> Result<(), String> {
+    let spec = build_clean_targets(0)
+        .into_iter()
+        .find(|s| s.id == item_id && s.category_id != "dev_ai")
+        .ok_or_else(|| tr!("Không có mục dọn '{item_id}'", "There is no cleanup item '{item_id}'"))?;
+    if ask_to_close(spec.close_first, Duration::from_secs(10)) {
+        return Ok(());
+    }
+    let app = open_app(spec.close_first, &running_names()).unwrap_or_default();
+    Err(tr!(
+        "{app} vẫn đang chạy. Có thể nó đang hỏi lưu, hoặc chạy ẩn cạnh đồng hồ: bấm chuột phải vào biểu tượng ở đó rồi chọn Thoát.",
+        "{app} is still running. It may be asking to save, or hiding near the clock: right-click its icon there and choose Exit."
+    ))
+}
+
+pub(crate) fn running_names() -> Vec<String> {
+    running_processes().unwrap_or_default().into_iter().map(|(_, name)| name.to_lowercase()).collect()
+}
+
+fn measure_target(path: &Path, older_than: Option<SystemTime>) -> Tally {
+    match fs::symlink_metadata(path) {
+        Ok(md) if md.is_file() => {
+            if is_old(&md, older_than) && !is_excluded_or_protected(path) {
+                Tally { bytes: md.len(), files: 1, ..Tally::default() }
+            } else {
+                Tally::default()
+            }
+        }
+        _ => measure_contents(path, older_than),
+    }
+}
 
 /// Xóa bản cập nhật đang tải dở là làm hỏng nó, nên phải dừng dịch vụ trước. Dịch vụ nào dừng
 /// không được thì trả lại nguyên trạng và bỏ qua mục này.
@@ -879,6 +1003,24 @@ Clear-OldFiles $tempDir
     )
 }
 
+/// Dọn Temp một lần, đúng bằng kịch bản và số ngày của lịch dọn mỗi ngày. Trả số byte đã giải phóng.
+pub fn clean_temp_now() -> Result<u64, String> {
+    let local = env_path("LOCALAPPDATA")
+        .ok_or(trs!("Windows không cho biết thư mục Temp", "Windows did not say where the Temp folder is"))?;
+    clean_temp_in(&local, load_auto_temp_config().older_than_days)
+}
+
+fn clean_temp_in(local: &Path, days: u32) -> Result<u64, String> {
+    let temp = local.join("Temp");
+    let cutoff = cutoff_for(days * 24);
+    let before = measure_contents(&temp, cutoff).bytes;
+    let script = format!("$env:LOCALAPPDATA = {}\n{}", ps_quote(&local.to_string_lossy()), auto_clean_script_body(days));
+    run_powershell_timeout(&script, Duration::from_secs(15 * 60)).map_err(|e| {
+        tr!("Chưa dọn được. Hãy mở SysSweep và xem lại Vùng bảo vệ. {e}", "Could not clean. Open SysSweep and check Protected Folders. {e}")
+    })?;
+    Ok(before.saturating_sub(measure_contents(&temp, cutoff).bytes))
+}
+
 /// Máy đã bật lịch từ bản cũ vẫn giữ kịch bản cũ trên ổ; thay bằng bản hiện tại.
 fn refresh_auto_clean_script(days: u32) {
     let Ok(path) = app_data_dir().map(|d| d.join("auto-clean-temp.ps1")) else {
@@ -962,6 +1104,7 @@ pub fn scan_quick_clean(temp_min_age_hours: Option<u32>) -> Result<QuickCleanRep
         rayon::join(quick_count_temp_orphaned_sids, query_auto_temp_schedule);
 
     let specs = build_clean_targets(temp_orphaned_sids);
+    let running = running_names();
 
     let scanned_items: Vec<CleanItem> = specs
         .into_par_iter()
@@ -980,16 +1123,19 @@ pub fn scan_quick_clean(temp_min_age_hours: Option<u32>) -> Result<QuickCleanRep
                     recommended: spec.recommended,
                     requires_admin: spec.requires_admin,
                     warning_note: spec.warning_note,
+                    open_app: None,
                 };
             }
 
-            let valid_paths = existing_non_reparse_dirs(spec.paths);
+            let valid_paths = existing_targets(spec.paths);
             let item_age = min_age_for(spec.id, min_age);
             let older_than = cutoff_for(item_age);
-            let total: Tally = valid_paths
-                .iter()
-                .map(|p| measure_contents(p, older_than))
-                .sum();
+            let total: Tally = if is_cleaned_by_windows(spec.id) {
+                let (bytes, files) = valid_paths.iter().map(|p| measure_folder(p)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+                Tally { bytes, files, ..Tally::default() }
+            } else {
+                valid_paths.iter().map(|p| measure_target(p, older_than)).sum()
+            };
 
             CleanItem {
                 id: spec.id.to_string(),
@@ -1006,6 +1152,7 @@ pub fn scan_quick_clean(temp_min_age_hours: Option<u32>) -> Result<QuickCleanRep
                 recommended: spec.recommended,
                 requires_admin: spec.requires_admin,
                 warning_note: spec.warning_note,
+                open_app: open_app(spec.close_first, &running),
             }
         })
         .collect();
@@ -1021,6 +1168,7 @@ pub fn scan_quick_clean(temp_min_age_hours: Option<u32>) -> Result<QuickCleanRep
         ("system", trs!("Hệ thống Windows", "Windows System")),
         ("windows_deep", trs!("Dọn sâu Windows (Admin)", "Windows Deep Clean (Admin)")),
         ("browsers", trs!("Bộ nhớ đệm Trình duyệt", "Browser Caches")),
+        ("apps", trs!("Bộ đệm ứng dụng", "App Caches")),
         ("dev_ai", trs!("Bộ đệm công cụ lập trình", "Developer Tool Caches")),
     ];
 
@@ -1066,6 +1214,7 @@ pub fn run_quick_clean(
     selected.sort_by_key(|s| !s.is_recycle_bin);
 
     let admin = is_admin();
+    let running = running_names();
     let mut result = CleanResult::default();
     let mut cleaned_names = Vec::new();
     for spec in selected {
@@ -1090,13 +1239,24 @@ pub fn run_quick_clean(
                     detail.error = Some(err);
                 }
             }
+        } else if let Some(exe) = open_app(spec.close_first, &running) {
+            detail.skipped = 1;
+            detail.error = Some(tr!("Chưa dọn vì {exe} đang mở. Đóng lại rồi dọn lần nữa", "Not cleaned because {exe} is open. Close it and clean again"));
+        } else if is_cleaned_by_windows(spec.id) {
+            match clean_with_windows(spec.id, &spec.paths, admin) {
+                Ok(tally) => detail.add_tally(tally, true),
+                Err(err) => {
+                    detail.skipped = 1;
+                    detail.error = Some(err);
+                }
+            }
         } else if let Err(err) = pause_if_needed(spec.id) {
             detail.skipped = 1;
             detail.error = Some(err);
         } else {
             let opts = DeleteOptions::new(permanent, min_age_for(spec.id, min_age));
             let mut tally = Tally::default();
-            for dir in existing_non_reparse_dirs(spec.paths) {
+            for dir in existing_targets(spec.paths) {
                 // Chạy quyền quản trị mà đi qua junction thì có thể bị dẫn sang chỗ của người khác.
                 if admin && goes_through_link(&dir) {
                     detail.error = Some(tr!(
@@ -1105,6 +1265,8 @@ pub fn run_quick_clean(
                         dir.display()
                     ));
                     tally.skipped += 1;
+                } else if dir.is_file() {
+                    tally = tally + delete_path(&dir, permanent);
                 } else {
                     tally = tally + clean_contents(&dir, opts);
                 }
@@ -1163,12 +1325,14 @@ pub fn preview_clean_item(
     }
 
     let older_than = cutoff_for(min_age_for(spec.id, min_age));
-    let valid_paths = existing_non_reparse_dirs(spec.paths);
+    let valid_paths = existing_targets(spec.paths);
     let now = SystemTime::now();
 
     let mut all_children = Vec::new();
     for dir in valid_paths {
-        if let Ok(rd) = fs::read_dir(&dir) {
+        if dir.is_file() {
+            all_children.push(dir);
+        } else if let Ok(rd) = fs::read_dir(&dir) {
             for e in rd.flatten() {
                 all_children.push(e.path());
             }
@@ -1413,6 +1577,33 @@ mod tests {
     }
 
     #[test]
+    fn every_offered_path_is_one_the_delete_guard_allows() {
+        for target in build_clean_targets(0).into_iter().filter(|t| !is_cleaned_by_windows(t.id)) {
+            for p in existing_targets(target.paths) {
+                let inside = if p.is_dir() { p.join("x") } else { p };
+                assert!(!crate::util::is_protected_system_path(&inside), "{}: {}", target.id, inside.display());
+            }
+        }
+    }
+
+    #[test]
+    fn open_apps_are_matched_by_whole_name() {
+        let running = ["zalo.exe".to_string(), "notzoom.exe".to_string()];
+        assert_eq!(open_app(&["zalo.exe"], &running).as_deref(), Some("zalo.exe"));
+        assert_eq!(open_app(&["zoom.exe"], &running), None);
+        assert_eq!(open_app(&[], &running), None);
+    }
+
+    #[test]
+    fn old_windows_cleanup_only_turns_on_setup_leftovers() {
+        for never in ["DownloadsFolder", "Recycle Bin", "User file versions", "Device Driver Packages"] {
+            assert!(!OLD_WINDOWS_SCRIPT.contains(never));
+        }
+        assert!(OLD_WINDOWS_SCRIPT.contains("StateFlags0917") && OLD_WINDOWS_SCRIPT.contains("/sagerun:917"));
+        assert!(OLD_WINDOWS_SCRIPT.contains("finally"), "luôn trả lại lựa chọn cũ");
+    }
+
+    #[test]
     fn test_running_software_folders_keep_recent_files() {
         assert_eq!(min_age_for("windows_temp", 24), 24);
         assert_eq!(min_age_for("crash_dumps", 24), 24);
@@ -1455,6 +1646,22 @@ mod tests {
         assert!(!old.exists() && !gone.parent().unwrap().exists());
         assert!(fresh.exists() && env.exists() && kept.exists());
         assert!(project.exists() && ai.exists(), "tệp dự án và phiên AI trong Temp");
+    }
+
+    #[test]
+    fn command_line_cleanup_keeps_the_same_rules_as_the_schedule() {
+        use crate::util::safe_delete::test_tree::TempTree;
+        let t = TempTree::new("dong lenh 'thu'");
+        let old = t.file(r"Temp\cu.log", 96);
+        let size = fs::metadata(&old).unwrap().len();
+        let fresh = t.file(r"Temp\moi.log", 1);
+        let kept = t.file(r"Temp\giu\a.txt", 96);
+        let store = t.file(r"SysSweep\exclusions.json", 0);
+        fs::write(&store, "[{ hỏng").unwrap();
+        assert!(clean_temp_in(&t.0, 2).is_err() && old.exists(), "danh sách hỏng thì không xóa gì");
+        fs::write(&store, serde_json::json!([{ "path": kept.parent().unwrap() }]).to_string()).unwrap();
+        assert_eq!(clean_temp_in(&t.0, 2), Ok(size));
+        assert!(!old.exists() && fresh.exists() && kept.exists());
     }
 
     #[test]

@@ -48,6 +48,16 @@ fn read_in_background(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Ve
     rx
 }
 
+/// Chữ công cụ in ra. `sfc.exe` in UTF-16 khi đầu ra không phải cửa sổ dòng lệnh.
+fn decode_output(raw: &[u8]) -> String {
+    let zeros = raw.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
+    if zeros * 4 > raw.len() / 2 {
+        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units).trim_start_matches('\u{feff}').to_string();
+    }
+    String::from_utf8_lossy(raw).into_owned()
+}
+
 fn run_with_timeout(mut cmd: Command, label: &str, timeout: Duration) -> Result<Finished, String> {
     let mut child = cmd
         .stdin(Stdio::null())
@@ -80,7 +90,7 @@ fn run_with_timeout(mut cmd: Command, label: &str, timeout: Duration) -> Result<
     // Tiến trình cháu có thể còn giữ ống ra, nên không chờ vô hạn.
     let collect = |rx: Option<mpsc::Receiver<Vec<u8>>>| {
         rx.and_then(|rx| rx.recv_timeout(Duration::from_secs(5)).ok())
-            .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+            .map(|b| decode_output(&b).trim().to_string())
             .unwrap_or_default()
     };
     Ok(Finished {
@@ -184,6 +194,24 @@ pub fn run_program(exe: &Path, args: &[&str], timeout: Duration) -> Result<Strin
     }
 }
 
+pub struct ToolOutput {
+    pub code: i32,
+    pub text: String,
+}
+
+/// Như trên nhưng trả cả mã thoát, cho công cụ mà mã khác 0 vẫn là câu trả lời.
+/// `program` là đường dẫn đầy đủ, hoặc tên trong System32.
+pub fn run_tool(program: &Path, args: &[&str], timeout: Duration) -> Result<ToolOutput, String> {
+    let mut cmd = Command::new(system_dir().join(program));
+    cmd.args(args);
+    let name = program.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let done = run_with_timeout(cmd, &name, timeout)?;
+    Ok(ToolOutput {
+        code: done.status.code().unwrap_or(-1),
+        text: if done.stdout.is_empty() { done.stderr } else { done.stdout },
+    })
+}
+
 /// PowerShell chạy bằng `-EncodedCommand` in lỗi thành XML; lấy lại phần chữ.
 fn clixml_error_text(raw: &str) -> String {
     let Some(xml) = raw.strip_prefix("#< CLIXML") else {
@@ -259,6 +287,20 @@ mod tests {
         assert!(command_target_missing(&format!("\"{}\" -x", here.replace(".exe", "-da-go.exe"))));
         assert!(!command_target_missing(r"%windir%\system32\khong-co.exe"));
         assert!(!command_target_missing(r"AppleInc.AppleDevices_nzyj5cx40ttqa\Launcher"));
+    }
+
+    #[test]
+    fn output_is_read_in_either_encoding() {
+        let wide: Vec<u8> = "\u{feff}Đã xong 100%".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(decode_output(&wide), "Đã xong 100%");
+        assert_eq!(decode_output("Đã xong 100%".as_bytes()), "Đã xong 100%");
+        assert_eq!(decode_output(b""), "");
+    }
+
+    #[test]
+    fn exit_code_of_a_tool_is_kept() {
+        let done = run_tool(Path::new("cmd.exe"), &["/c", "echo xin chao& exit 7"], Duration::from_secs(20)).unwrap();
+        assert_eq!((done.code, done.text.as_str()), (7, "xin chao"));
     }
 
     #[test]

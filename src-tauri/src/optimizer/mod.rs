@@ -1,5 +1,12 @@
 pub mod cpu;
+pub mod crashes;
+pub mod drivers;
+pub mod menus;
+pub mod monitor;
 pub mod process;
+pub mod tweaks;
+pub mod watch;
+pub mod repair;
 
 use crate::{tr, trs};
 use crate::util::work::is_work_related;

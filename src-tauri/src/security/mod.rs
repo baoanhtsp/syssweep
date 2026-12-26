@@ -1,4 +1,5 @@
 mod origin;
+pub mod privacy;
 pub mod protection;
 
 use crate::disk::{list_drives, DriveInfo};

@@ -14,6 +14,8 @@ pub struct ProcessUsage {
     pub name: String,
     pub cpu_percent: f64,
     pub ram_mb: f64,
+    /// Số byte đọc và ghi trong khoảng đo, gồm cả ổ đĩa lẫn mạng: Windows chỉ cho số gộp.
+    pub io_bytes: u64,
     /// FILETIME, cùng dạng với `ProcessIdentity::started_at`.
     pub started_at: u64,
 }
@@ -46,6 +48,11 @@ struct RawProcess {
     _page_faults: u32,
     _peak_working_set: usize,
     working_set: usize,
+    _quota: [usize; 4],
+    _pagefile: [usize; 3],
+    _operations: [i64; 3],
+    read_bytes: i64,
+    write_bytes: i64,
 }
 
 struct Reading {
@@ -54,6 +61,13 @@ struct Reading {
     /// Thời gian CPU đã dùng, đơn vị 100 nano giây.
     cpu: u64,
     working_set: u64,
+    io: u64,
+}
+
+/// Số cộng dồn tại một thời điểm; so hai lần đọc mới ra mức dùng.
+pub struct Snapshot {
+    times: (u64, u64),
+    processes: HashMap<u32, Reading>,
 }
 
 fn read_processes() -> Result<HashMap<u32, Reading>, String> {
@@ -106,6 +120,7 @@ fn parse(buf: &[u64]) -> HashMap<u32, Reading> {
                 created: raw.create_time.max(0) as u64,
                 cpu: (raw.user_time.max(0) as u64) + (raw.kernel_time.max(0) as u64),
                 working_set: raw.working_set as u64,
+                io: (raw.read_bytes.max(0) as u64) + (raw.write_bytes.max(0) as u64),
             },
         );
         if raw.next_entry_offset == 0 {
@@ -126,7 +141,7 @@ fn system_times() -> Option<(u64, u64)> {
     (ok != 0).then(|| (ticks(idle), ticks(kernel) + ticks(user)))
 }
 
-fn percent(part: u64, whole: u64) -> f64 {
+pub(super) fn percent(part: u64, whole: u64) -> f64 {
     if whole == 0 {
         return 0.0;
     }
@@ -168,30 +183,39 @@ pub fn percent_since_last() -> Option<f64> {
     Some(percent(whole.saturating_sub(idle), whole))
 }
 
-pub fn sample(over: Duration) -> Result<Sample, String> {
-    let times_before = system_times().ok_or(trs!("Windows không trả thời gian CPU", "Windows did not return CPU times"))?;
-    let before = read_processes()?;
-    std::thread::sleep(over);
-    let times_after = system_times().ok_or(trs!("Windows không trả thời gian CPU", "Windows did not return CPU times"))?;
-    let after = read_processes()?;
+pub fn snapshot() -> Result<Snapshot, String> {
+    let times = system_times().ok_or(trs!("Windows không trả thời gian CPU", "Windows did not return CPU times"))?;
+    Ok(Snapshot { times, processes: read_processes()? })
+}
 
+pub fn sample(over: Duration) -> Result<Sample, String> {
+    let before = snapshot()?;
+    std::thread::sleep(over);
+    Ok(compare(&before, &snapshot()?))
+}
+
+/// Mức dùng của từng tiến trình giữa hai lần đọc.
+pub fn compare(before: &Snapshot, after: &Snapshot) -> Sample {
     // Lấy chính tổng thời gian của mọi luồng làm mẫu số, nên không lệch dù máy đang bận.
-    let whole = times_after.1.saturating_sub(times_before.1);
-    let idle = times_after.0.saturating_sub(times_before.0);
+    let whole = after.times.1.saturating_sub(before.times.1);
+    let idle = after.times.0.saturating_sub(before.times.0);
     let mut processes: Vec<ProcessUsage> = after
-        .into_iter()
-        .filter(|(pid, _)| *pid != 0)
-        .map(|(pid, now)| {
-            let used = before
+        .processes
+        .iter()
+        .filter(|(pid, _)| **pid != 0)
+        .map(|(&pid, now)| {
+            let (used, io_bytes) = before
+                .processes
                 .get(&pid)
                 .filter(|b| b.created == now.created)
-                .map_or(0, |b| now.cpu.saturating_sub(b.cpu));
+                .map_or((0, 0), |b| (now.cpu.saturating_sub(b.cpu), now.io.saturating_sub(b.io)));
             let name = now.name.strip_suffix(".exe").unwrap_or(&now.name).to_string();
             ProcessUsage {
                 pid,
                 name,
                 cpu_percent: percent(used, whole),
                 ram_mb: (now.working_set as f64 / 104_857.6).round() / 10.0,
+                io_bytes,
                 started_at: now.created,
             }
         })
@@ -200,10 +224,7 @@ pub fn sample(over: Duration) -> Result<Sample, String> {
         b.cpu_percent.total_cmp(&a.cpu_percent).then_with(|| b.ram_mb.total_cmp(&a.ram_mb))
     });
 
-    Ok(Sample {
-        total_percent: percent(whole.saturating_sub(idle), whole),
-        processes,
-    })
+    Sample { total_percent: percent(whole.saturating_sub(idle), whole), processes }
 }
 
 #[cfg(test)]

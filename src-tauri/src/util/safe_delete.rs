@@ -452,6 +452,65 @@ pub fn delete_ai_temp(path: &Path) -> Result<Tally, String> {
     Ok(tally)
 }
 
+/// Đưa cả thư mục cài của một phần mềm đã hỏng trình gỡ vào Thùng rác. Program Files vốn bị khóa; nơi gọi
+/// (`apps::force_remove`) đã xét thư mục này là của riêng phần mềm đó và không ai dùng. Hoặc cả thư mục
+/// đi, hoặc giữ nguyên.
+pub fn recycle_program_folder(path: &Path) -> Result<(), String> {
+    let refuse = |why: &str| Err(format!("{}: {why}", path.display()));
+    if is_excluded_path(path) || project_containing(path).is_some() {
+        return refuse(trs!("nằm trong Vùng bảo vệ hoặc một dự án nên giữ nguyên", "kept because it is in Protected Folders or a project"));
+    }
+    if goes_through_link(path) {
+        return refuse(trs!("là liên kết tới nơi khác nên giữ nguyên", "kept because it is a link to another place"));
+    }
+    let Some(_parent) = path.parent().and_then(PinnedDir::open_root) else {
+        return refuse(trs!("không mở được thư mục cha", "the parent folder could not be opened"));
+    };
+    match trash::delete(path) {
+        Ok(()) => Ok(()),
+        Err(_) => refuse(trs!(
+            "có chương trình đang mở tệp bên trong, chưa xóa gì khỏi danh sách",
+            "a program has a file inside open, so nothing was removed from the list"
+        )),
+    }
+}
+
+/// Tệp chỉ chứa lịch sử xem trang. Mật khẩu, cookie, dấu trang nằm ở tệp khác cùng thư mục.
+const HISTORY_FILES: &[&str] = &[
+    // Chrome và các trình duyệt cùng nhân
+    "history",
+    "top sites",
+    "shortcuts",
+    "visited links",
+    "favicons",
+    "network action predictor",
+    // Firefox. Không có `places.sqlite` vì tệp đó còn giữ dấu trang.
+    "favicons.sqlite",
+];
+
+/// Xóa hẳn một tệp lịch sử của trình duyệt (và tệp phụ của nó). Hồ sơ trình duyệt bị khóa với mọi
+/// đường xóa khác; ở đây chỉ mở đúng các tên trên, còn vùng người dùng tự khóa vẫn được giữ.
+pub fn delete_browser_history(path: &Path) -> Tally {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Tally::skip();
+    };
+    let lower = name.to_string_lossy().to_lowercase();
+    let base = ["-journal", "-wal", "-shm"].iter().find_map(|tail| lower.strip_suffix(tail)).unwrap_or(&lower);
+    if !HISTORY_FILES.contains(&base) || is_excluded_path(path) {
+        return Tally::skip();
+    }
+    // Đi qua liên kết thì bỏ: tệp cùng tên ở nơi khác có thể là của người khác.
+    let Some(dir) = PinnedDir::open_root(parent).filter(|d| same_path(&plain(&d.real), parent)) else {
+        return Tally::skip();
+    };
+    match open_for_delete(&dir.real.join(name)) {
+        Some((file, md)) if md.is_file() && delete_by_handle(&file, false) => {
+            Tally { bytes: md.len(), files: 1, ..Tally::default() }
+        }
+        _ => Tally::skip(),
+    }
+}
+
 /// Dọn bên trong `dir`, giữ lại chính `dir`.
 pub fn clean_contents(dir: &Path, opts: DeleteOptions) -> Tally {
     if !dir.exists() {

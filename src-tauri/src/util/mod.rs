@@ -2,11 +2,12 @@ pub mod icons;
 pub mod lang;
 mod process;
 pub mod safe_delete;
+pub mod sqlite;
 pub mod work;
 
 pub use process::{command_exe, command_target_missing, 
     run_command_hidden, run_command_hidden_timeout, run_powershell, run_powershell_timeout, run_program,
-    system_dir, windows_dir,
+    run_tool, system_dir, windows_dir, ToolOutput,
 };
 
 use crate::{tr, trs};
@@ -24,14 +25,15 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE,
+    CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{
-    GetTokenInformation, TokenElevation, TokenUser, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
+    GetSecurityDescriptorOwner, GetTokenInformation, TokenElevation, TokenUser, OWNER_SECURITY_INFORMATION, PSID,
+    TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegCloseKey, RegCreateKeyExW, RegEnumKeyExW, RegEnumValueW, RegGetKeySecurity, RegOpenKeyExW, RegQueryValueExW,
     RegSetValueExW, HKEY, KEY_READ, KEY_WRITE, REG_BINARY, REG_DWORD, REG_EXPAND_SZ,
     REG_OPTION_NON_VOLATILE, REG_SZ,
 };
@@ -254,7 +256,7 @@ pub fn is_admin() -> bool {
 
 /// Đối số ghi người bấm "Mở lại quyền Admin", để bản chạy quyền quản trị biết mình có đang ở
 /// đúng tài khoản không.
-const CALLER_FLAG: &str = "--nguoi-goi";
+pub(crate) const CALLER_FLAG: &str = "--nguoi-goi";
 
 struct Caller {
     sid: String,
@@ -350,14 +352,34 @@ fn current_user_sid() -> Option<String> {
             return None;
         }
         let user = &*buf.as_ptr().cast::<TOKEN_USER>();
-        let mut text: *mut u16 = std::ptr::null_mut();
-        if ConvertSidToStringSidW(user.User.Sid, &mut text) == 0 {
+        sid_text(user.User.Sid)
+    }
+}
+
+/// # Safety
+/// `sid` phải trỏ tới một SID còn sống.
+unsafe fn sid_text(sid: PSID) -> Option<String> {
+    let mut text: *mut u16 = std::ptr::null_mut();
+    if ConvertSidToStringSidW(sid, &mut text) == 0 {
+        return None;
+    }
+    let units = (0..).take_while(|&i| *text.add(i) != 0).count();
+    let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, units));
+    LocalFree(text.cast());
+    Some(sid)
+}
+
+/// SID của tài khoản sở hữu khóa registry; khóa phải mở với quyền đọc.
+pub fn reg_key_owner(hkey: HKEY) -> Option<String> {
+    unsafe {
+        let mut buf = [0u64; 64];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        if RegGetKeySecurity(hkey, OWNER_SECURITY_INFORMATION, buf.as_mut_ptr().cast(), &mut len) != ERROR_SUCCESS {
             return None;
         }
-        let units = (0..).take_while(|&i| *text.add(i) != 0).count();
-        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, units));
-        LocalFree(text.cast());
-        Some(sid)
+        let (mut owner, mut defaulted) = (std::ptr::null_mut(), 0);
+        let ok = GetSecurityDescriptorOwner(buf.as_mut_ptr().cast(), &mut owner, &mut defaulted) != 0;
+        if ok && !owner.is_null() { sid_text(owner) } else { None }
     }
 }
 
@@ -451,6 +473,8 @@ pub fn open_project_page(page: &str) -> Result<(), String> {
         "home" => PROJECT_URL.to_string(),
         "releases" => format!("{PROJECT_URL}/releases/latest"),
         "issues" => format!("{PROJECT_URL}/issues"),
+        // Windows File Recovery của Microsoft trong Microsoft Store
+        "winfr" => "ms-windows-store://pdp/?ProductId=9N26S50LN705".to_string(),
         other => return Err(tr!("Không có trang '{other}'", "Unknown page '{other}'")),
     };
     // Qua Explorer thì trình duyệt mở bằng quyền thường, kể cả khi SysSweep đang có quyền Admin.
@@ -635,6 +659,15 @@ const SYSTEM_SUBTREES: &[&str] = &[
 const SYSTEM_CLEANABLE: &[&str] = &[
     "windows\\temp\\",
     "windows\\softwaredistribution\\download\\",
+    "windows\\logs\\cbs\\",
+    "windows\\logs\\dism\\",
+    "windows\\logs\\mosetup\\",
+    "windows\\logs\\windowsupdate\\",
+    "windows\\minidump\\",
+    "windows\\livekernelreports\\",
+    // Bản tải cũ do `optimizer::repair` để riêng ra, và hàng đợi in
+    "windows\\softwaredistribution\\download.syssweep\\",
+    "windows\\system32\\spool\\printers\\",
     "programdata\\microsoft\\windows\\wer\\reportarchive\\",
     "programdata\\microsoft\\windows\\wer\\reportqueue\\",
     "programdata\\microsoft\\windows\\wer\\temp\\",
@@ -731,6 +764,8 @@ const BROWSER_CACHE_DIRS: &[&str] = &[
     "dawnwebgpucache",
     "cachestorage",
     "scriptcache",
+    "gpupersistentcache",
+    "media_cache",
 ];
 
 struct ProtectionRoots {
@@ -2065,6 +2100,8 @@ pub fn revert_rollback_entry(id: &str) -> Result<String, String> {
                 )
             }
         }
+        "tweak" => crate::optimizer::tweaks::restore_tweaks(&entry.previous_value)?,
+        "menu" => crate::optimizer::menus::restore_menu(&entry.previous_value)?,
         other => {
             return Err(tr!("Không hỗ trợ hoàn tác cho loại: {other}", "This kind of change cannot be reverted: {other}"));
         }
@@ -2313,6 +2350,37 @@ pub fn reg_enum_string_values(hkey: HKEY) -> Vec<(String, String)> {
         index += 1;
     }
     result
+}
+
+pub fn reg_enum_binary_values(hkey: HKEY) -> Vec<(String, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut name_buf = vec![0u16; 2048];
+    let mut data_buf = vec![0u8; 4096];
+    for index in 0.. {
+        let mut name_len = name_buf.len() as u32;
+        let mut data_len = data_buf.len() as u32;
+        let mut kind = 0u32;
+        let status = unsafe {
+            RegEnumValueW(
+                hkey,
+                index,
+                name_buf.as_mut_ptr(),
+                &mut name_len,
+                std::ptr::null_mut(),
+                &mut kind,
+                data_buf.as_mut_ptr(),
+                &mut data_len,
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS || (status != ERROR_SUCCESS && status != ERROR_MORE_DATA) {
+            break;
+        }
+        if status == ERROR_SUCCESS && kind == REG_BINARY {
+            let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            found.push((name, data_buf[..data_len as usize].to_vec()));
+        }
+    }
+    found
 }
 
 pub fn reg_query_string(hkey: HKEY, name: &str) -> Option<String> {
@@ -2619,6 +2687,9 @@ mod tests {
             r"C:\Windows\Temp",
             r"C:\Windows\SoftwareDistribution\Download",
             r"C:\Windows\SoftwareDistribution\DataStore\DataStore.edb",
+            r"C:\Windows\SoftwareDistribution\Download.syssweep",
+            r"C:\Windows\System32\spool\PRINTERS",
+            r"C:\Windows\System32\spool\drivers\x64\a.dll",
             r"C:\Recovery\WindowsRE\winre.wim",
             r"C:\Boot\BCD",
             r"C:\$Recycle.Bin\S-1-5-21",
@@ -2652,6 +2723,8 @@ mod tests {
         let must_allow = [
             r"C:\Windows\Temp\a.tmp",
             r"C:\Windows\SoftwareDistribution\Download\wu_pkg.cab",
+            r"C:\Windows\SoftwareDistribution\Download.syssweep\wu_pkg.cab",
+            r"C:\Windows\System32\spool\PRINTERS\00002.SPL",
             r"C:\Users\Admin\AppData\Local\uv\cache\wheel.whl",
             r"D:\projects\app\node_modules",
             r"D:\projects\app\env.txt",
@@ -2720,7 +2793,7 @@ mod tests {
             Some(&history),
             None,
         );
-        assert!(html.contains("SysSweep v1."));
+        assert!(html.contains(concat!("SysSweep v", env!("CARGO_PKG_VERSION"))));
         assert!(!html.contains("<script>alert(1)</script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }

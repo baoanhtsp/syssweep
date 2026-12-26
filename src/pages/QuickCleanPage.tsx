@@ -50,6 +50,7 @@ import {
   openInExplorer,
   previewCleanItem,
   runDismCleanup,
+  closeItemApp,
   runQuickClean,
   scanQuickClean,
   setAutoTempSchedule,
@@ -161,7 +162,7 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   }, [report]);
 
   const selectedItems = useMemo(
-    () => allItems.filter((item) => selectedIds.has(item.id)),
+    () => allItems.filter((item) => selectedIds.has(item.id) && !item.openApp),
     [allItems, selectedIds]
   );
 
@@ -169,6 +170,9 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
     () => selectedItems.reduce((sum, item) => sum + item.sizeBytes, 0),
     [selectedItems]
   );
+
+  // "" là xem mọi nhóm; nhóm đang xem mà hết rác thì cũng về mọi nhóm
+  const [group, setGroup] = useRemembered("clean.group", "");
 
   const toggleItem = (id: string) => {
     const next = new Set(selectedIds);
@@ -222,6 +226,26 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
       .filter(Boolean)
       .join(". ");
   };
+
+  const [closing, setClosing] = useState<string | null>(null);
+  const askToClose = (item: CleanItem) =>
+    onConfirm({
+      title: t("clean.closeTitle").replace("{app}", item.openApp ?? ""),
+      description: t("clean.closeDesc"),
+      confirmLabel: t("clean.closeBtn"),
+      tone: "warning",
+      onConfirm: async () => {
+        setClosing(item.id);
+        try {
+          await closeItemApp(item.id);
+          scan.reload();
+        } catch (err) {
+          onToast("warning", item.name, extractErrorMessage(err));
+        } finally {
+          setClosing(null);
+        }
+      },
+    });
 
   const confirmClean = (items: CleanItem[], deleteForever: boolean) => {
     if (items.length === 0) return;
@@ -326,6 +350,7 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   const categoryTitle = (cat: CleanCategory) => {
     if (cat.id === "system") return t("clean.cat.system");
     if (cat.id === "browsers") return t("clean.cat.browsers");
+    if (cat.id === "apps") return t("clean.cat.apps");
     if (cat.id === "dev_ai") return t("clean.cat.dev_ai");
     if (cat.id === "windows_deep") return t("clean.cat.windows_deep");
     return cat.name;
@@ -365,15 +390,32 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
               icon={<CleanItemIcon item={item} />}
               title={item.name}
               tag={item.requiresAdmin && !isAdmin ? t("common.adminRequired") : undefined}
-              warn={note && (item.id === RECYCLE_BIN_ID ? <span className={BAD}>{note}</span> : note)}
+              warn={
+                item.openApp
+                  ? t("clean.openApp").replace("{app}", item.openApp)
+                  : note && (item.id === RECYCLE_BIN_ID ? <span className={BAD}>{note}</span> : note)
+              }
               detail={item.description}
               detailTitle={[note, item.description, ...item.paths].filter(Boolean).join("\n")}
-              checked={selectedIds.has(item.id)}
+              checked={selectedIds.has(item.id) && !item.openApp}
+              frozen={item.openApp ? t("clean.openApp").replace("{app}", item.openApp) : undefined}
               onToggle={() => toggleItem(item.id)}
               // Số 0 ở mục cần quyền Admin là chưa đọc được, không phải đang trống
               value={item.sizeBytes > 0 ? fmtBytes(item.sizeBytes) : "—"}
               date={item.sizeBytes > 0 && `${fmtNumber(item.fileCount)} ${t("common.files", item.fileCount)}`}
             >
+              {item.openApp && item.categoryId !== "dev_ai" && (
+                <button
+                  type="button"
+                  disabled={closing !== null}
+                  onClick={() => askToClose(item)}
+                  aria-label={`${t("clean.closeBtn")}: ${item.openApp}`}
+                  className={`${SECONDARY} shrink-0`}
+                >
+                  {closing === item.id && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {t("clean.closeBtn")}
+                </button>
+              )}
               <IconButton label={t("clean.previewBtn")} onClick={() => void handlePreviewItem(item)}>
                 <Eye className="w-4 h-4" />
               </IconButton>
@@ -390,6 +432,31 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   };
 
   const emptyCategories = report?.categories.filter((c) => !c.items.some(hasContent)) ?? [];
+  const filled = report?.categories.filter((c) => c.items.some(hasContent)) ?? [];
+  const shownGroup = filled.some((c) => c.id === group) ? group : "";
+  const sizeOf = (items: CleanItem[]) => items.reduce((sum, i) => sum + i.sizeBytes, 0);
+  const groupButton = (id: string, title: string, items: CleanItem[]) => {
+    const picked = sizeOf(items.filter((i) => selectedIds.has(i.id) && !i.openApp));
+    return (
+      <button
+        key={id}
+        type="button"
+        aria-pressed={shownGroup === id}
+        onClick={() => setGroup(id)}
+        className={`w-full px-3 py-2 rounded-xl text-left cursor-pointer ${
+          shownGroup === id ? "bg-sky-50 dark:bg-[#0c2733]" : "hover:bg-slate-50 dark:hover:bg-zinc-800/50"
+        }`}
+      >
+        <span className="flex items-baseline justify-between gap-2 text-sm">
+          <span className={`truncate font-medium ${STRONG}`}>{title}</span>
+          <span className={`shrink-0 tabular-nums ${MUTED}`}>{fmtBytes(sizeOf(items))}</span>
+        </span>
+        <span className={`block text-xs tabular-nums ${MUTED}`}>
+          {t("clean.selected")} {fmtBytes(picked)}
+        </span>
+      </button>
+    );
+  };
   const active = tab === "clean" ? scan : history;
   const header = (
     <>
@@ -505,11 +572,23 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
         </Section>
       )}
 
-      {loading && !report ? <Busy label={t("common.scanning")} /> : report?.categories.filter((c) => c.items.some(hasContent)).map(renderCategory)}
-      {emptyCategories.length > 0 && (
-        <p className={`${CARD} px-4 py-3 text-sm ${MUTED}`}>
-          {t("clean.emptyGroups")}: {emptyCategories.map(categoryTitle).join(", ")}
-        </p>
+      {loading && !report ? (
+        <Busy label={t("common.scanning")} />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] items-start">
+          <nav aria-label={t("clean.groups")} className={`${CARD} p-1.5 lg:sticky lg:top-4`}>
+            {groupButton("", t("clean.allGroups"), filled.flatMap((c) => c.items))}
+            {filled.map((c) => groupButton(c.id, categoryTitle(c), c.items))}
+            {emptyCategories.length > 0 && (
+              <p className={`px-3 py-2 text-xs ${MUTED}`}>
+                {t("clean.emptyGroups")}: {emptyCategories.map(categoryTitle).join(", ")}
+              </p>
+            )}
+          </nav>
+          <div className="space-y-4 min-w-0">
+            {filled.filter((c) => !shownGroup || c.id === shownGroup).map(renderCategory)}
+          </div>
+        </div>
       )}
 
       <Section
