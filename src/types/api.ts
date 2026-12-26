@@ -11,6 +11,9 @@ export type PageId =
   | "exclusions";
 
 export type OptimizerTab = "boot" | "startup" | "tasks" | "services" | "power" | "processes";
+export type CleanTab = "clean" | "history";
+/** Thẻ con mở sẵn khi chuyển trang. */
+export type PageTab = OptimizerTab | CleanTab;
 
 // 2.1 System & Overview
 export interface OverviewAlert {
@@ -381,6 +384,7 @@ export interface StartupItem {
   category: "system" | "hardware" | "app";
   canToggle: boolean;
   workRelated: boolean; // Đang phục vụ dự án hoặc công cụ AI
+  missing: boolean; // Tệp chạy không còn trên máy
 }
 
 export interface ScheduledTaskItem {
@@ -392,6 +396,7 @@ export interface ScheduledTaskItem {
   author: string;
   needsPassword: boolean;
   workRelated: boolean; // Đang phục vụ dự án hoặc công cụ AI
+  missing: boolean; // Tệp chạy không còn trên máy
 }
 
 export interface ServiceItem {

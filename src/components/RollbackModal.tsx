@@ -104,7 +104,7 @@ export const RollbackModal: React.FC<RollbackModalProps> = ({
               >
                 {t("rollback.title")}
               </h3>
-              <p className="text-xs text-slate-600 dark:text-zinc-400 truncate">
+              <p className="text-xs text-slate-600 dark:text-zinc-400">
                 {t("rollback.subtitle")}
               </p>
             </div>

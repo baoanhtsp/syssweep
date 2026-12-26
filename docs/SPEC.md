@@ -736,3 +736,24 @@ Trang mới **Dữ liệu AI** (`src-tauri/src/ai/`), bốn thẻ. Luật chung:
 ### 10.3. Giao diện
 - Mỗi trang một màu (`src/lib/pageTheme.ts`). Thanh tiêu đề riêng (`WindowBar.tsx`), cửa sổ chỉ hiện khi trang đã tải xong. F5 đo lại trang đang mở.
 - Hộp Cài đặt: sáng, tối hoặc theo Windows; ngôn ngữ; giới thiệu.
+---
+
+## 11. Thay đổi ở **SysSweep v1.9** (26/12/2026): danh sách dễ đọc
+
+Chỉ đổi cách hiện. Cách dọn, xóa và khóa giữ nguyên.
+
+- Nhật ký dọn dẹp (`CleanHistoryPanel.tsx`, `src/lib/cleanHistory.ts`) chuyển từ Vùng bảo vệ sang thẻ thứ hai của Dọn rác nhanh. Tổng đã giải phóng, thanh màu theo bốn nhóm, rồi từng buổi trong ngày. Lượt cùng loại liền nhau gom một hàng, bấm để xem từng lượt. Phần còn nằm trong Thùng rác không cộng vào số đã giải phóng.
+- Khung chung có thêm `SubHead` (tiêu đề nhóm), `Fold` (nhóm đóng sẵn) và hàng mở ra được (`onExpand`). Điều cả nhóm cùng mang thì nói ở tiêu đề nhóm, không lặp ở từng hàng.
+- Tên hiển thị (`src/lib/displayNames.ts`) bỏ mã máy, đuôi `.lnk`, tham số dòng lệnh. Tên đầy đủ nằm ở chú thích khi rê chuột. Hai dịch vụ rút gọn thành trùng tên thì giữ tên gốc.
+- Tiến trình gom theo tệp chương trình (`src/lib/processGroups.ts`); tiến trình giả danh Windows luôn đứng riêng. RAM của nhóm là tổng từng tiến trình.
+- Cây thư mục gom các mục chưa tới 1% (`src/lib/smallNodes.ts`).
+- Kết quả Dọn rác (`junkOutcome`): tệp còn lại vì phần mềm khác đang mở không phải lỗi, báo hoàn tất và ghi rõ còn mấy tệp ở mục nào. Chỉ mục có lời báo lỗi mới là cảnh báo. Xóa tệp do người dùng tự chọn vẫn cảnh báo khi còn sót.
+- Chọn tất cả (`SelectAll`): có ở mọi danh sách xóa nhiều mục (Dọn rác, Thư mục còn sót, Dữ liệu AI, Thư mục dựng lại được), chọn theo từng nhóm; nhóm vừa dùng có lời nhắc riêng, mục khóa không bao giờ được chọn. Không có ở Ứng dụng Store (chỉ chọn các mục nên gỡ), Tệp trùng (luôn giữ một bản) và Tệp lớn (xóa từng tệp).
+- Thư mục còn sót bỏ qua thư mục có tệp chạy còn tồn tại mà dịch vụ, mục khởi động, lịch chạy hoặc lối tắt trỏ tới.
+- Thư mục còn sót cũng bỏ qua: thư mục chứa tệp của trình điều khiển Windows (CPUID đi kèm iCUE), dữ liệu của hãng có tệp chạy mang tên khác (`RENAMED_VENDORS`: A-Volute và Nahimic), và thư mục vừa ghi trong 7 ngày.
+- Xóa thư mục người dùng tự chọn (`DeleteOptions::whole`): xóa cả tệp chỉ đọc và gỡ liên kết nằm bên trong; nơi liên kết trỏ tới giữ nguyên. Dọn rác nhanh vẫn bỏ qua hai loại này.
+- `StartupItem.missing`, `ScheduledTaskItem.missing`: tệp chạy không còn trên máy, giao diện nhắc nên tắt.
+- Mô hình AI dưới 1 MB không liệt kê: chỉ là tệp cấu hình mà mô hình khác có thể đang cần.
+- Bản Portable khi mở sẽ xóa các bản cũ đã giải nén cạnh nó (`portable-*`, hoặc `<bản>` trong Program Files): chỉ hai tệp do nó ghi ra, bản đang mở thì để lại.
+- Vùng cấm thêm: ổ ảo `.vhdx`/`.vhd` ở mọi nơi (WSL, Docker), tin nhắn của Zalo, Telegram, Viber, Signal, Skype, WhatsApp và thư Outlook (`CHAT_DATA`, chỉ thư mục đệm bên trong xóa được).
+- Phân tích ổ đĩa khóa thư mục của phần mềm đang cài (`apps::installed_folders`: nơi cài và nơi có tệp gỡ, tệp gỡ phải còn): muốn bỏ thì gỡ ở trang Ứng dụng. `delete_paths` cũng từ chối, kể cả với thư mục còn sót.

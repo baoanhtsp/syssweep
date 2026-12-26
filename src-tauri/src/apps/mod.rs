@@ -6,7 +6,7 @@ pub use uninstall::uninstall_win32_app;
 use crate::{tr, trs};
 use crate::util::work::{is_work_app, is_work_data_folder, project_inside};
 use crate::util::{
-    env_path, is_excluded_or_protected, is_reparse_point, now_iso, ps_quote, reg_enum_subkeys,
+    command_exe, env_path, is_excluded_or_protected, is_reparse_point, now_iso, ps_quote, reg_enum_subkeys,
     reg_open_key, reg_query_dword, reg_query_string, run_powershell, run_powershell_timeout, system_time_to_iso,
 };
 use chrono::{Datelike, Local};
@@ -222,10 +222,9 @@ fn classify_win32_tag(
 
     let heavy_threshold: u64 = 1500 * 1024 * 1024; // ~1.5 GB
     if size_bytes >= heavy_threshold {
-        let gb = size_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
         return (
             "old_or_heavy".to_string(),
-            Some(tr!("Dung lượng lớn ({gb:.1} GB)", "Takes a lot of space ({gb:.1} GB)")),
+            Some(tr!("Chiếm nhiều chỗ", "Takes a lot of space")),
         );
     }
 
@@ -347,6 +346,43 @@ fn scan_uninstall_hive(
             tag_reason,
         });
     }
+}
+
+/// Thư mục cài của phần mềm có trong danh sách ứng dụng (chữ thường, không có `\` ở cuối). Phần mềm mà
+/// tệp gỡ đã mất thì không tính, để người dùng còn xóa tay được. Chỗ vốn đã khóa cũng bỏ qua, nên một
+/// tệp gỡ nằm lẻ trong Downloads hay gốc ổ đĩa không khóa cả thư mục đó.
+pub fn installed_folders() -> Vec<String> {
+    let mut found = HashSet::new();
+    for (_, root, subkey, access) in UNINSTALL_HIVES {
+        let Some(parent) = reg_open_key(root, subkey, access) else {
+            continue;
+        };
+        for key_name in reg_enum_subkeys(parent.0) {
+            let Some(app) = reg_open_key(root, &format!("{subkey}\\{key_name}"), access) else {
+                continue;
+            };
+            let location = reg_query_string(app.0, "InstallLocation").unwrap_or_default();
+            found.extend(install_folders_of(&location, &read_uninstall_string(app.0).unwrap_or_default()));
+        }
+    }
+    found.into_iter().collect()
+}
+
+fn install_folders_of(location: &str, uninstall: &str) -> Vec<String> {
+    if uninstall.is_empty() {
+        return Vec::new();
+    }
+    let uninstaller = command_exe(uninstall).map(PathBuf::from);
+    if uninstaller.as_ref().is_some_and(|exe| !exe.is_file()) {
+        return Vec::new();
+    }
+    let own_dir = uninstaller.and_then(|exe| exe.parent().map(Path::to_path_buf));
+    [Some(PathBuf::from(location.trim().trim_matches('"').to_lowercase())), own_dir]
+        .into_iter()
+        .flatten()
+        .filter(|dir| dir.is_dir() && !dir.ends_with("temp") && !is_excluded_or_protected(dir))
+        .map(|dir| dir.to_string_lossy().trim_end_matches('\\').to_string())
+        .collect()
 }
 
 pub fn list_win32_apps() -> Result<Vec<Win32App>, String> {
@@ -961,16 +997,18 @@ fn measure_folder_usage(dir: &Path) -> FolderUsage {
     usage
 }
 
-fn is_recent(newest: Option<SystemTime>, now: SystemTime) -> bool {
-    newest.is_some_and(|t| {
-        now.duration_since(t)
-            .map_or(true, |age| age.as_secs() < LEFTOVER_RECENT_DAYS * 86_400)
-    })
+/// Vừa được ghi trong ngần này ngày thì có phần mềm đang chạy dùng nó, không phải còn sót.
+const LEFTOVER_ALIVE_DAYS: u64 = 7;
+
+fn is_recent(newest: Option<SystemTime>, now: SystemTime, days: u64) -> bool {
+    newest.is_some_and(|t| now.duration_since(t).map_or(true, |age| age.as_secs() < days * 86_400))
 }
 
-/// Các đường dẫn cho thấy một thư mục còn được dùng: tiến trình đang chạy và mọi biến môi trường
-/// (PATH, ANDROID_HOME, ChocolateyInstall...).
-fn collect_in_use_paths() -> Vec<String> {
+/// Các đường dẫn cho thấy một thư mục còn được dùng: tiến trình đang chạy, mọi biến môi trường
+/// (PATH, ANDROID_HOME, ChocolateyInstall...), và tệp chạy còn tồn tại mà dịch vụ, mục khởi động,
+/// lịch chạy hay lối tắt trỏ tới. Lối tắt cũ trỏ tới tệp đã mất thì không tính. Tính cả tệp của
+/// trình điều khiển: có phần mềm để trình điều khiển trong ProgramData (CPUID đi kèm iCUE).
+fn collect_in_use_paths() -> Result<Vec<String>, String> {
     let mut paths: Vec<String> = std::env::vars_os()
         .flat_map(|(_, v)| {
             v.to_string_lossy()
@@ -979,17 +1017,46 @@ fn collect_in_use_paths() -> Vec<String> {
                 .collect::<Vec<_>>()
         })
         .collect();
-    if let Ok(out) = run_powershell(
-        "Get-CimInstance Win32_Process | Where-Object ExecutablePath | ForEach-Object ExecutablePath",
-    ) {
-        paths.extend(out.lines().map(|l| l.trim().to_lowercase()));
+    // Không hỏi được Windows thì báo lỗi, không đoán bừa rằng không ai dùng
+    let out = run_powershell(
+        r#"
+Get-CimInstance Win32_Process | Where-Object ExecutablePath | ForEach-Object { 'P|' + $_.ExecutablePath }
+Get-CimInstance Win32_SystemDriver | Where-Object PathName | ForEach-Object { 'P|' + ($_.PathName -replace '^\\\?\?\\', '') }
+$cmds = @(Get-CimInstance Win32_Service | ForEach-Object PathName) +
+  @(Get-CimInstance Win32_StartupCommand | ForEach-Object Command) +
+  @(Get-ScheduledTask | ForEach-Object { $_.Actions } | ForEach-Object Execute)
+$dirs = 'Programs','CommonPrograms','DesktopDirectory','CommonDesktopDirectory' | ForEach-Object { [Environment]::GetFolderPath($_) }
+$dirs += Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+$shell = New-Object -ComObject WScript.Shell
+$cmds += @(Get-ChildItem -LiteralPath ($dirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) -Filter *.lnk -Recurse -ErrorAction SilentlyContinue |
+  ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath })
+$cmds | Where-Object { $_ } | ForEach-Object { 'C|' + [Environment]::ExpandEnvironmentVariables($_) } | Sort-Object -Unique
+"#,
+    )?;
+    for line in out.lines().map(str::trim) {
+        if let Some(path) = line.strip_prefix("P|") {
+            paths.push(path.to_lowercase());
+        } else if let Some(exe) = line.strip_prefix("C|").and_then(command_exe) {
+            if Path::new(&exe).is_file() {
+                paths.push(exe);
+            }
+        }
     }
     paths.retain(|p| p.contains(":\\"));
-    paths
+    Ok(paths)
 }
+
+/// Phần mềm để dữ liệu dưới tên hãng, còn tệp chạy mang tên khác: (tên thư mục, dấu hiệu ở tệp chạy).
+const RENAMED_VENDORS: &[(&str, &str)] = &[("a-volute", "nahimic"), ("a-volute", "sonicstudio")];
 
 fn folder_is_in_use(folder: &Path, in_use: &[String]) -> bool {
     let dir = folder.to_string_lossy().to_lowercase();
+    let renamed = RENAMED_VENDORS
+        .iter()
+        .any(|(name, sign)| dir.ends_with(&format!("\\{name}")) && in_use.iter().any(|p| p.contains(sign)));
+    if renamed {
+        return true;
+    }
     let prefix = format!("{dir}\\");
     in_use.iter().any(|p| *p == dir || p.starts_with(&prefix))
 }
@@ -1147,7 +1214,7 @@ pub fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
         scan_roots.push(("ProgramData", prog_data));
     }
 
-    let in_use = collect_in_use_paths();
+    let in_use = collect_in_use_paths()?;
     let mut candidates: Vec<(&'static str, String, PathBuf)> = Vec::new();
     for (location, root) in scan_roots {
         let Ok(rd) = fs::read_dir(&root) else {
@@ -1197,6 +1264,9 @@ pub fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
             if !is_known_vendor && size_bytes <= LEFTOVER_MIN_SIZE_BYTES {
                 return None;
             }
+            if is_recent(newest, now, LEFTOVER_ALIVE_DAYS) {
+                return None;
+            }
             let reason = if is_known_vendor {
                 tr!(
                     "Tên giống phần mềm hay để lại tàn dư, không thấy trong danh sách đã cài",
@@ -1218,7 +1288,7 @@ pub fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
                 file_count,
                 last_modified: newest.map(system_time_to_iso).unwrap_or_default(),
                 reason,
-                recently_used: is_recent(newest, now),
+                recently_used: is_recent(newest, now, LEFTOVER_RECENT_DAYS),
             })
         })
         .collect();
@@ -1243,6 +1313,20 @@ pub fn scan_app_leftovers() -> Result<LeftoverScanResult, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_folders_need_a_working_uninstaller() {
+        let dir = std::env::temp_dir().join(format!("syssweep-noi-cai-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let uninstaller = dir.join("go.exe");
+        let command = format!("\"{}\" /currentuser", uninstaller.display());
+        assert!(install_folders_of("", &command).is_empty(), "tệp gỡ đã mất");
+        fs::write(&uninstaller, b"x").unwrap();
+        assert_eq!(install_folders_of("", &command), [dir.to_string_lossy().to_lowercase()]);
+        assert!(install_folders_of("", "").is_empty());
+        assert!(install_folders_of(r"C:\", "winget uninstall x").is_empty(), "gốc ổ đĩa không bao giờ là nơi cài");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn test_split_uninstall_cmd_quoted_and_unquoted() {
@@ -1436,8 +1520,17 @@ mod tests {
 
         let now = SystemTime::now();
         let days = |n: u64| Some(now - std::time::Duration::from_secs(n * 86_400));
-        assert!(is_recent(days(1), now));
-        assert!(!is_recent(days(91), now));
-        assert!(!is_recent(None, now));
+        assert!(is_recent(days(1), now, 90));
+        assert!(!is_recent(days(91), now, 90));
+        assert!(!is_recent(None, now, 90));
+
+        // Trình điều khiển đang chạy nằm trong ProgramData; hãng để dữ liệu dưới tên khác tệp chạy
+        let drivers = vec![
+            r"c:\programdata\cpuid software\sdk\cr4eupsimtkak8".to_string(),
+            r"c:\windows\system32\nahimicservice.exe".to_string(),
+        ];
+        assert!(folder_is_in_use(Path::new(r"C:\ProgramData\CPUID Software"), &drivers));
+        assert!(folder_is_in_use(Path::new(r"C:\ProgramData\A-Volute"), &drivers));
+        assert!(!folder_is_in_use(Path::new(r"C:\ProgramData\A-Volute"), &drivers[..1]));
     }
 }

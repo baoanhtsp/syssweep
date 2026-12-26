@@ -14,7 +14,10 @@ import {
   SECONDARY,
   SearchBox,
   Section,
+  SelectAll,
+  SubHead,
   Tabs,
+  WARN,
 } from "../components/ui";
 import { useI18n } from "../i18n";
 import {
@@ -33,9 +36,11 @@ import {
 } from "../lib/api";
 import { cleanOutcome, cleanSummary, firstProblem } from "../lib/cleanResult";
 import { commonText } from "../lib/commonText";
+import { storeAppName, storePublisher, versionBeside } from "../lib/displayNames";
 import { markFilesChanged, pageCache, usePageData, useRemembered } from "../lib/usePageData";
 import type {
   ConfirmOptions,
+  LeftoverItem,
   ToastAction,
   ToastKind,
   UwpApp,
@@ -108,6 +113,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
           (app) =>
             app.friendlyLabel.toLowerCase().includes(q) ||
             app.name.toLowerCase().includes(q) ||
+            storeAppName(app.name, app.friendlyLabel).toLowerCase().includes(q) ||
             app.publisher.toLowerCase().includes(q) ||
             (app.bloatReason ?? "").toLowerCase().includes(q)
         );
@@ -272,6 +278,57 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
     }
   };
 
+  const headed = <T,>(
+    title: string,
+    items: T[],
+    row: (item: T) => React.ReactNode,
+    note?: React.ReactNode,
+    value?: string,
+    lead?: React.ReactNode
+  ) =>
+    items.length > 0 && (
+      <React.Fragment key={title}>
+        <SubHead title={`${title} (${fmtNumber(items.length)})`} note={note} value={value} lead={lead} />
+        {items.map(row)}
+      </React.Fragment>
+    );
+
+  /** Xếp theo dung lượng thì phần mềm không ghi dung lượng đứng riêng một nhóm ở cuối. */
+  const win32Groups = (apps: Win32App[], row: (app: Win32App) => React.ReactNode) => {
+    const sized = apps.filter((a) => a.sizeBytes > 0);
+    if (win32Sort !== "size" || sized.length === apps.length) return apps.map(row);
+    return [
+      sized.map(row),
+      headed(t("apps.sizeUnknown"), apps.filter((a) => a.sizeBytes === 0), row, t("apps.sizeUnknownNote")),
+    ];
+  };
+
+  const leftoverGroups = (items: LeftoverItem[], row: (item: LeftoverItem) => React.ReactNode) => {
+    const total = (list: LeftoverItem[]) => fmtBytes(list.reduce((sum, i) => sum + i.sizeBytes, 0));
+    const all = (title: string, list: LeftoverItem[]) => (
+      <SelectAll
+        ids={list.map((i) => i.path)}
+        selected={selectedLeftovers}
+        onChange={setSelectedLeftovers}
+        label={`${t("common.selectAll")}: ${title}`}
+        text={t("common.selectAll")}
+      />
+    );
+    const recent = items.filter((i) => i.recentlyUsed);
+    const old = items.filter((i) => !i.recentlyUsed);
+    return [
+      headed(t("apps.leftovers.old"), old, row, undefined, total(old), all(t("apps.leftovers.old"), old)),
+      headed(
+        t("apps.leftovers.recent"),
+        recent,
+        row,
+        <span className={WARN}>{t("apps.leftovers.recentNote")}</span>,
+        total(recent),
+        all(t("apps.leftovers.recent"), recent)
+      ),
+    ];
+  };
+
   const count = (n?: number) => (n === undefined ? undefined : fmtNumber(n));
   const spinner = !active.error && <Busy label={t("common.loading")} />;
   const commonReason = useMemo(
@@ -338,7 +395,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
             {filteredWin32.length === 0 ? (
               <Empty>{t("common.noData")}</Empty>
             ) : (
-              filteredWin32.map((app) => (
+              win32Groups(filteredWin32, (app) => (
                 <Row
                   key={app.id}
                   icon={<AppIcon name={app.name} source={app.iconSource} />}
@@ -346,14 +403,19 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
                   titleHint={app.name}
                   tag={
                     <>
-                      {app.version && `v${app.version}`}
-                      {app.version && app.workRelated && " · "}
+                      {versionBeside(app.name, app.version) && `v${app.version}`}
+                      {versionBeside(app.name, app.version) && app.workRelated && " · "}
                       {app.workRelated && <WorkBadge />}
                     </>
                   }
                   warn={app.tag === "conflict" ? app.tagReason : undefined}
-                  detail={[app.publisher || "—", app.tag !== "conflict" && app.tagReason].filter(Boolean).join(" · ")}
-                  value={app.sizeBytes > 0 ? fmtBytes(app.sizeBytes) : "—"}
+                  detail={[
+                    app.publisher !== app.name && app.publisher,
+                    app.tag !== "conflict" && app.tagReason,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  value={app.sizeBytes > 0 && fmtBytes(app.sizeBytes)}
                   date={fmtDate(app.installDate)}
                   trailing={
                     <button
@@ -409,10 +471,11 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
                 <Row
                   key={app.packageFullName}
                   icon={<AppIcon name={app.friendlyLabel || app.name} source={app.iconSource} background={app.iconColor} />}
-                  title={app.friendlyLabel || app.name}
+                  title={storeAppName(app.name, app.friendlyLabel || app.name)}
+                  titleHint={app.name}
                   tag={`v${app.version}`}
                   warn={app.isRecommendedBloat && (app.bloatReason ?? t("apps.uwpBloatBadge"))}
-                  detail={app.name}
+                  detail={storePublisher(app.publisher, app.name)}
                   detailTitle={app.name}
                   checked={selectedUwp.has(app.packageFullName)}
                   onToggle={() => toggleUwp(app.packageFullName)}
@@ -449,13 +512,12 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
             {filteredLeftovers.length === 0 ? (
               <Empty>{t(leftoversSearch.trim() ? "common.noData" : "apps.leftovers.empty")}</Empty>
             ) : (
-              filteredLeftovers.map((item) => (
+              leftoverGroups(filteredLeftovers, (item) => (
                 <Row
                   key={item.id}
                   icon={<AppIcon name={item.folderName} source={""} />}
                   title={item.folderName}
                   tag={`${fmtNumber(item.fileCount)} ${t("common.files", item.fileCount)}`}
-                  warn={item.recentlyUsed && t("apps.leftovers.recent")}
                   // Lý do giống nhau ở phần lớn hàng thì lời giới thiệu phía trên đã nói rồi
                   detail={item.reason === commonReason ? item.path : `${item.path} · ${item.reason}`}
                   detailTitle={`${item.path}\n${item.reason}`}

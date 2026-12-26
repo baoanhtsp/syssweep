@@ -23,6 +23,7 @@ import {
   DANGER,
   Empty,
   FIELD,
+  Fold,
   IconButton,
   LINES,
   MUTED,
@@ -31,6 +32,8 @@ import {
   SECONDARY,
   STRONG,
   Section,
+  SelectAll,
+  SubHead,
   StartHere,
   Tabs,
   WARN,
@@ -52,6 +55,7 @@ import {
   scanDuplicates,
 } from "../lib/api";
 import { cleanOutcome, cleanSummary, firstProblem } from "../lib/cleanResult";
+import { splitSmall } from "../lib/smallNodes";
 import {
   markFilesChanged,
   usePageData,
@@ -61,6 +65,8 @@ import {
 import type {
   CleanResult,
   ConfirmOptions,
+  DiskNode,
+  DevJunkEntry,
   DiskScanResult,
   DuplicateScanResult,
   ToastAction,
@@ -135,7 +141,9 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
   const dupResult = dupMemory === "dropped" ? null : dupMemory;
   const [selectedDupPaths, setSelectedDupPaths] = useState(() => autoSelectedPaths(dupResult));
   const [presets, setPresets] = useState<{ label: string; path: string }[]>([]);
-  const { shown: shownNodes, more: moreNodes } = useShowMore(scanResult?.children ?? []);
+  const nodes = useMemo(() => splitSmall(scanResult?.children ?? []), [scanResult]);
+  const { shown: shownNodes, more: moreNodes } = useShowMore(nodes.main);
+  const { shown: shownSmall, more: moreSmall } = useShowMore(nodes.small);
 
   // Bấm quét lần nữa thì máy chủ tự hủy lượt cũ; chỉ lượt mới nhất được đổi màn hình
   const scanRun = useRef(0);
@@ -331,10 +339,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
   const fileIcon = <File className={`w-4 h-4 shrink-0 ${MUTED}`} />;
   const lockIcon = <Lock className="w-4 h-4 shrink-0 text-slate-400 dark:text-zinc-500" />;
 
-  const renderTree = (scan: DiskScanResult) => (
-    <>
-      {scan.children.some((node) => node.isProtected) && lockNote(t("disk.protectedInfo"))}
-      {shownNodes.map((node) => {
+  const treeRow = (node: DiskNode) => {
         const pct = Math.max(0, Math.min(100, node.percentOfParent));
         return (
           <Row
@@ -365,12 +370,30 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
               <span className="flex-1">
                 <Bar percent={pct} />
               </span>
-              <span className={`w-10 text-right text-xs tabular-nums ${MUTED}`}>{pct.toFixed(0)}%</span>
+              <span className={`w-10 text-right text-xs tabular-nums ${MUTED}`}>
+                {pct > 0 && pct < 1 ? "<1" : pct.toFixed(0)}%
+              </span>
             </span>
           </Row>
         );
-      })}
+  };
+
+  const renderTree = (scan: DiskScanResult) => (
+    <>
+      {scan.children.some((node) => node.isProtected) && lockNote(t("disk.protectedInfo"))}
+      {shownNodes.map(treeRow)}
       {moreNodes}
+      {nodes.small.length > 0 && (
+        <Fold
+          key={scan.rootPath}
+          title={`${t("disk.smallItems")} (${fmtNumber(nodes.small.length)})`}
+          note={t("disk.smallItemsNote")}
+          value={fmtBytes(nodes.small.reduce((sum, node) => sum + node.sizeBytes, 0))}
+        >
+          {shownSmall.map(treeRow)}
+          {moreSmall}
+        </Fold>
+      )}
     </>
   );
 
@@ -393,36 +416,64 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
     </>
   );
 
-  const renderDev = (scan: DiskScanResult) => (
-    <>
-      {scan.devJunkFolders.some((entry) => entry.isProtected) && lockNote(t("disk.devProtected"))}
-      {scan.devJunkFolders.map((entry) => {
-        const days = Math.max(0, Math.round(entry.daysSinceModified ?? 0));
-        const age =
-          days === 0
-            ? t("disk.devToday")
-            : (days >= 30 ? t("disk.devOldDays") : t("disk.devRecentDays", days)).replace("{n}", String(days));
-        return (
-          <Row
-            key={entry.path}
-            locked={entry.isProtected}
-            title={entry.path.split("\\").slice(-2).join("\\")}
-            tag={entry.kind}
-            // Vừa dùng thì xóa đi phải dựng lại ngay, nên nhắc; mục đã khóa thì không cần
-            warn={days < 30 && !entry.isProtected ? age : undefined}
-            detail={days < 30 && !entry.isProtected ? entry.path : `${age} · ${entry.path}`}
-            detailTitle={entry.path}
-            checked={selectedDevPaths.has(entry.path)}
-            onToggle={entry.isProtected ? undefined : () => toggleDevSelect(entry.path)}
-            value={fmtBytes(entry.sizeBytes)}
-            date={`${fmtNumber(entry.fileCount)} ${t("common.files", entry.fileCount)}`}
-            onOpen={() => void handleOpenExplorer(entry.path)}
-            trailing={deleteButton(entry.path, entry.isProtected)}
+  const renderDev = (scan: DiskScanResult) => {
+    const daysOf = (entry: DevJunkEntry) => Math.max(0, Math.round(entry.daysSinceModified ?? 0));
+    const free = scan.devJunkFolders.filter((entry) => !entry.isProtected);
+    const locked = scan.devJunkFolders.filter((entry) => entry.isProtected);
+    const group = (title: string, entries: DevJunkEntry[], note?: string) =>
+      entries.length > 0 && (
+        <React.Fragment key={title}>
+          <SubHead
+            lead={
+              <SelectAll
+                ids={entries.map((entry) => entry.path)}
+                selected={selectedDevPaths}
+                onChange={setSelectedDevPaths}
+                label={`${t("common.selectAll")}: ${title}`}
+                text={t("common.selectAll")}
+              />
+            }
+            title={`${title} (${fmtNumber(entries.length)})`}
+            note={note}
+            value={fmtBytes(entries.reduce((sum, entry) => sum + entry.sizeBytes, 0))}
           />
-        );
-      })}
-    </>
-  );
+          {entries.map(row)}
+        </React.Fragment>
+      );
+    const row = (entry: DevJunkEntry) => {
+      const days = daysOf(entry);
+      const age =
+        days === 0
+          ? t("disk.devToday")
+          : (days >= 30 ? t("disk.devOldDays") : t("disk.devRecentDays", days)).replace("{n}", String(days));
+      return (
+        <Row
+          key={entry.path}
+          locked={entry.isProtected}
+          title={entry.path.split("\\").slice(-2).join("\\")}
+          tag={entry.kind}
+          // Vừa dùng thì xóa đi phải dựng lại ngay, nên nhắc; mục đã khóa thì không cần
+          warn={days < 30 && !entry.isProtected ? age : undefined}
+          detail={days < 30 && !entry.isProtected ? entry.path : `${age} · ${entry.path}`}
+          detailTitle={entry.path}
+          checked={selectedDevPaths.has(entry.path)}
+          onToggle={entry.isProtected ? undefined : () => toggleDevSelect(entry.path)}
+          value={fmtBytes(entry.sizeBytes)}
+          date={`${fmtNumber(entry.fileCount)} ${t("common.files", entry.fileCount)}`}
+          onOpen={() => void handleOpenExplorer(entry.path)}
+          trailing={deleteButton(entry.path, entry.isProtected)}
+        />
+      );
+    };
+    return (
+      <>
+        {group(t("apps.leftovers.old"), free.filter((entry) => daysOf(entry) >= 30))}
+        {group(t("apps.leftovers.recent"), free.filter((entry) => daysOf(entry) < 30), t("disk.devRecentNote"))}
+        {locked.length > 0 && lockNote(t("disk.devProtected"))}
+        {locked.map(row)}
+      </>
+    );
+  };
 
   const renderDuplicates = () => (
     <>

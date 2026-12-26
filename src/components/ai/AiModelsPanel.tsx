@@ -9,13 +9,14 @@ import {
   extractErrorMessage,
   fmtBytes,
   fmtDateTime,
+  fmtNumber,
   pruneDocker,
   scanAiModels,
 } from "../../lib/api";
 import { usePageData } from "../../lib/usePageData";
 import type { DockerPruneKind, DockerUsage, WslDisk } from "../../types/api";
 import { ErrorBanner } from "../ErrorBanner";
-import { Busy, DANGER, Empty, Row, SECONDARY, Section } from "../ui";
+import { Busy, DANGER, Empty, Fold, Row, SECONDARY, Section, SelectAll, SubHead } from "../ui";
 import { useSelection, type PanelProps } from "./parts";
 
 const PRUNABLE: Record<string, DockerPruneKind> = { "Build Cache": "buildCache", Images: "danglingImages" };
@@ -25,7 +26,8 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
   const { data, loading, error, reload } = usePageData("aiModels", scanAiModels);
   const [working, setWorking] = useState<string | null>(null);
   const models = data?.models ?? [];
-  const { selected, toggle, chosen } = useSelection(models);
+  const { selected, setSelected, toggle, chosen } = useSelection(models);
+  const free = models.filter((m) => !m.lockedReason);
 
   // Hộp thoại đóng ngay, nút trên hàng tự báo đang chạy: hai việc này có thể mất vài phút
   const run = async (key: string, title: string, work: () => Promise<string>) => {
@@ -83,6 +85,24 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
       },
     });
 
+  const locked = models.filter((m) => m.lockedReason !== null);
+  const modelRow = (m: (typeof models)[number]) => (
+    <Row
+      key={m.path}
+      icon={<AppIcon name={m.source} source={aiToolIcon(m.source)} />}
+      title={m.name}
+      tag={m.source}
+      detail={m.lockedReason ?? m.note ?? t("aid.modelFree")}
+      detailTitle={m.lockedReason ?? m.path}
+      locked={m.lockedReason !== null}
+      checked={selected.has(m.path)}
+      onToggle={m.lockedReason ? undefined : () => toggle(m.path)}
+      value={fmtBytes(m.sizeBytes)}
+      date={fmtDateTime(m.lastUsed)}
+      onOpen={() => onOpen(m.path)}
+    />
+  );
+
   if (loading && !data) return <Busy label={t("common.scanning")} />;
   if (!data) return error ? <ErrorBanner message={error} onRetry={reload} /> : null;
   return (
@@ -101,21 +121,31 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
         }
       >
         {models.length === 0 && <Empty>{t("aid.modelsEmpty")}</Empty>}
-        {models.map((m) => (
-          <Row
-            key={m.path}
-            icon={<AppIcon name={m.source} source={aiToolIcon(m.source)} />}
-            title={`${m.name} · ${m.source}`}
-            detail={m.lockedReason ?? m.note ?? t("aid.modelFree")}
-            detailTitle={m.lockedReason ?? m.path}
-            locked={m.lockedReason !== null}
-            checked={selected.has(m.path)}
-            onToggle={m.lockedReason ? undefined : () => toggle(m.path)}
-            value={fmtBytes(m.sizeBytes)}
-            date={fmtDateTime(m.lastUsed)}
-            onOpen={() => onOpen(m.path)}
-          />
-        ))}
+        {free.length > 1 && (
+            <SubHead
+              lead={
+                <SelectAll
+                  ids={free.map((i) => i.path)}
+                  selected={selected}
+                  onChange={setSelected}
+                  label={t("common.selectAll")}
+                  text={t("common.selectAll")}
+                />
+              }
+              title={`${t("aid.freeGroup")} (${fmtNumber(free.length)})`}
+              value={fmtBytes(free.reduce((sum, i) => sum + i.sizeBytes, 0))}
+            />
+        )}
+        {free.map(modelRow)}
+        {locked.length > 0 && (
+          <Fold
+            title={`${t("aid.lockedGroup")} (${fmtNumber(locked.length)})`}
+            note={t("aid.lockedModelsNote")}
+            value={fmtBytes(locked.reduce((sum, m) => sum + m.sizeBytes, 0))}
+          >
+            {locked.map(modelRow)}
+          </Fold>
+        )}
       </Section>
 
       <Section title={t("aid.wslTitle")} hint={t("aid.wslHint")}>

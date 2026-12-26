@@ -2,6 +2,7 @@ pub mod ai_temp;
 pub mod breakdown;
 
 use crate::{tr, trs};
+use crate::apps::installed_folders;
 use crate::cleaner::{CleanItemResult, CleanResult};
 use crate::util::safe_delete::{delete_path, is_blocked, real_path, Tally};
 use crate::util::work::{is_project_listing, project_containing, project_inside};
@@ -409,7 +410,16 @@ struct DiskWalk {
     ticket: ScanTicket,
     /// Hỏi riêng từng đường dẫn, không truyền xuống con: `C:\Users\<tên>` khóa nhưng bên trong dọn được.
     is_blocked: fn(&Path) -> bool,
+    /// Thư mục của phần mềm đang cài, xem `apps::installed_folders`.
+    installed: Vec<String>,
     found: Mutex<ScanFindings>,
+}
+
+/// Phần mềm đang cài mà `path` nằm trong đó, hoặc nằm bên trong `path`.
+fn installed_app_at<'a>(path: &Path, installed: &'a [String]) -> Option<&'a str> {
+    let path = path.to_string_lossy().to_lowercase();
+    let inside = |inner: &str, outer: &str| inner.strip_prefix(outer).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'));
+    installed.iter().map(String::as_str).find(|app| inside(&path, app) || inside(app, &path))
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -441,9 +451,13 @@ fn name_of(path: &Path) -> String {
 }
 
 impl DiskWalk {
+    fn blocked(&self, path: &Path) -> bool {
+        (self.is_blocked)(path) || installed_app_at(path, &self.installed).is_some()
+    }
+
     fn file(&self, path: &Path, md: &fs::Metadata, in_project: bool) -> WalkTotals {
         let size = md.len();
-        if size >= LARGE_FILE_THRESHOLD_BYTES && !in_project && !(self.is_blocked)(path) {
+        if size >= LARGE_FILE_THRESHOLD_BYTES && !in_project && !self.blocked(path) {
             if let Ok(mut found) = self.found.lock() {
                 found.large_files.push(LargeFileEntry {
                     name: name_of(path),
@@ -458,7 +472,7 @@ impl DiskWalk {
 
     /// Cộng hết mọi tầng bên trong `path`, tính cả chính nó là một thư mục.
     fn dir(&self, path: &Path, md: &fs::Metadata, in_project: bool, inside_junk: bool) -> WalkTotals {
-        let blocked = (self.is_blocked)(path);
+        let blocked = self.blocked(path);
         let junk_kind = if inside_junk || blocked {
             None
         } else {
@@ -560,12 +574,13 @@ pub fn scan_directory(path: String) -> Result<DiskScanResult, String> {
     let walk = DiskWalk {
         ticket,
         is_blocked: is_excluded_or_protected,
+        installed: installed_folders(),
         found: Mutex::new(ScanFindings::default()),
     };
     let scanned: Vec<(DiskNode, WalkTotals)> = entries
         .par_iter()
         .map(|(entry, md)| {
-            let is_protected = in_project || is_excluded_or_protected(entry);
+            let is_protected = in_project || walk.blocked(entry);
             let totals = if md.is_dir() {
                 walk.dir(entry, md, in_project, false)
             } else {
@@ -625,6 +640,7 @@ pub fn delete_paths(paths: Vec<String>, permanent: bool, leftovers: bool) -> Res
 
     // Kiểm hết trước khi đụng tới ổ đĩa: có một mục bị cấm thì không xóa mục nào.
     let paths: Vec<PathBuf> = paths.iter().map(|p| PathBuf::from(p.trim())).collect();
+    let installed = installed_folders();
     for path in &paths {
         if let Some(project) = project_containing(path) {
             return Err(tr!(
@@ -638,6 +654,13 @@ pub fn delete_paths(paths: Vec<String>, permanent: bool, leftovers: bool) -> Res
             return Err(tr!(
                 "Từ chối xóa đường dẫn hệ thống hoặc thuộc Vùng Bảo Vệ: {}",
                 "System paths and Protected Folders cannot be deleted: {}",
+                path.display()
+            ));
+        }
+        if let Some(app) = installed_app_at(path, &installed) {
+            return Err(tr!(
+                "Không xóa {}: phần mềm đang cài ở {app}. Muốn bỏ thì gỡ ở trang Ứng dụng.",
+                "{} was not deleted because an installed app is in {app}. Uninstall it from the Applications page.",
                 path.display()
             ));
         }
@@ -1283,6 +1306,17 @@ mod tests {
     }
 
     #[test]
+    fn installed_apps_are_recognized_from_inside_and_outside() {
+        let apps = vec![r"c:\users\a\appdata\local\programs\zalo".to_string()];
+        let hit = |p: &str| installed_app_at(Path::new(p), &apps).is_some();
+        assert!(hit(r"C:\Users\A\AppData\Local\Programs\Zalo"));
+        assert!(hit(r"C:\Users\A\AppData\Local\Programs\Zalo\Zalo-1\Zalo.exe"));
+        assert!(hit(r"C:\Users\A\AppData\Local\Programs"));
+        assert!(!hit(r"C:\Users\A\AppData\Local\Programs\ZaloCu"));
+        assert!(!hit(r"C:\Users\A\Downloads\ZaloSetup.exe"));
+    }
+
+    #[test]
     fn test_hard_links_are_not_duplicates() {
         let t = TempTree::new("hardlink");
         let a = t.file("a.bin", "noi dung");
@@ -1405,6 +1439,7 @@ mod tests {
 
         let walk = DiskWalk {
             ticket: DISK_SCAN.begin(),
+            installed: Vec::new(),
             is_blocked: |p| p.ends_with("ho-so") || p.components().any(|c| c.as_os_str() == "khoa"),
             found: Mutex::new(ScanFindings::default()),
         };

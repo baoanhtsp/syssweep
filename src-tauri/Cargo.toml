@@ -1,6 +1,6 @@
 [package]
 name = "syssweep"
-version = "1.8.0"
+version = "1.9.0"
 description = "SysSweep — Windows 10/11 Cleaner, Boot Optimizer & Security Inspector"
 authors = ["Bao Anh"]
 edition = "2021"

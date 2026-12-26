@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupByProject, toggleGroup } from "../src/lib/aiTemp.ts";
+import { groupByProject } from "../src/lib/aiTemp.ts";
+import { toggleAll } from "../src/lib/selection.ts";
 
 const item = (path: string, project: string | null, sizeBytes: number) => ({
   path, project, sizeBytes, name: path, fileCount: 1, lastUsed: "", lockedReason: null, note: null,
@@ -12,8 +13,7 @@ test("gom tệp tạm AI theo dự án, nhóm nặng nhất trước", () => {
 });
 
 test("chọn cả nhóm rồi bấm lại thì bỏ chọn, không đụng nhóm khác", () => {
-  const [group] = groupByProject([item("a", "x", 1), item("c", "x", 2)]);
-  const some = toggleGroup(new Set(["a", "khac"]), group);
+  const some = toggleAll(new Set(["a", "khac"]), ["a", "c"]);
   assert.deepEqual([...some].sort(), ["a", "c", "khac"]);
-  assert.deepEqual([...toggleGroup(some, group)], ["khac"]);
+  assert.deepEqual([...toggleAll(some, ["a", "c"])], ["khac"]);
 });

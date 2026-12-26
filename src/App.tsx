@@ -20,9 +20,11 @@ import { QuickCleanPage } from "./pages/QuickCleanPage";
 import { SecurityPage } from "./pages/SecurityPage";
 import type {
   AccountMismatch,
+  CleanTab,
   ConfirmOptions,
   OptimizerTab,
   PageId,
+  PageTab,
   ToastAction,
   ToastKind,
   ToastMessage,
@@ -32,6 +34,7 @@ export const App: React.FC = () => {
   const { t } = useI18n();
   const [page, setPage] = useState<PageId>("dashboard");
   const [optimizerTab, setOptimizerTab] = useState<OptimizerTab>("boot");
+  const [cleanTab, setCleanTab] = useState<CleanTab>("clean");
   const mainRef = useRef<HTMLElement>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [confirmOptions, setConfirmOptions] = useState<ConfirmOptions | null>(null);
@@ -49,8 +52,9 @@ export const App: React.FC = () => {
     mainRef.current?.scrollTo(0, 0);
   }, [page]);
 
-  const navigate = useCallback((next: PageId, tab?: OptimizerTab | null) => {
-    if (tab) setOptimizerTab(tab);
+  const navigate = useCallback((next: PageId, tab?: PageTab | null) => {
+    if (next === "clean") setCleanTab(tab === "history" ? tab : "clean");
+    else if (tab && tab !== "clean" && tab !== "history") setOptimizerTab(tab);
     setPage(next);
   }, []);
 
@@ -131,6 +135,8 @@ export const App: React.FC = () => {
           )}
           {page === "clean" && (
             <QuickCleanPage
+              tab={cleanTab}
+              onTabChange={setCleanTab}
               isAdmin={isAdmin}
               onRequestElevate={requestElevate}
               onConfirm={setConfirmOptions}

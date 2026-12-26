@@ -26,7 +26,7 @@ import {
   toggleStartupItem,
 } from "../lib/api";
 import { CARE_MIN_AGE_HOURS, carePlan, careSteps, runCare, type CareOutcome } from "../lib/care";
-import { cleanOutcome, cleanSummary, firstProblem } from "../lib/cleanResult";
+import { cleanSummary, firstProblem, junkOutcome } from "../lib/cleanResult";
 import { useCountUp } from "../lib/useCountUp";
 import { markFilesChanged, pageCache, usePageData } from "../lib/usePageData";
 import type {
@@ -316,14 +316,14 @@ const CareResult: React.FC<{ outcomes: CareOutcome[] }> = ({ outcomes }) => {
       return { ok: false, title: o.name ?? t(`care.${o.step === "sids" ? "slow" : o.step}`), detail: extractErrorMessage(o.error) };
     }
     if (o.step === "clean") {
-      const outcome = cleanOutcome(o.result);
+      const outcome = junkOutcome(o.result);
       const problem = firstProblem(o.result);
       const summary = cleanSummary(o.result, t, fmtBytes, fmtNumber);
       const skipped =
         o.result.skippedCount > 0 &&
         t("care.skipped", o.result.skippedCount).replace("{n}", fmtNumber(o.result.skippedCount));
       return {
-        ok: outcome.kind === "success",
+        ok: outcome.kind === "success" || outcome.kind === "info",
         title: t(outcome.titleKey),
         detail: [summary, skipped, problem].filter(Boolean).join(". "),
       };

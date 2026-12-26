@@ -299,10 +299,7 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             paths: vec![windir.join("Temp")],
             recommended: true,
             requires_admin: true,
-            warning_note: Some(tr!(
-                "Cần quyền Administrator để dọn đầy đủ",
-                "Administrator rights are needed to clean everything"
-            )),
+            warning_note: None,
             is_recycle_bin: false,
         },
         CleanTargetSpec {
@@ -385,8 +382,8 @@ fn build_clean_targets(temp_orphaned_sids: usize) -> Vec<CleanTargetSpec> {
             requires_admin: true,
             warning_note: Some(
                 tr!(
-                    "Cần quyền Admin; dịch vụ cập nhật tạm dừng trong lúc dọn rồi chạy lại",
-                    "Admin rights required. The update service is paused during cleaning and then started again"
+                    "Dịch vụ cập nhật Windows tạm dừng trong lúc dọn rồi chạy lại",
+                    "The Windows Update service is paused during cleaning and then started again"
                 ),
             ),
             is_recycle_bin: false,

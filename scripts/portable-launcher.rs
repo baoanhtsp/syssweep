@@ -153,6 +153,29 @@ fn place_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         })
 }
 
+/// Bỏ các bản đã giải nén trước đây nằm cạnh `current`. Chỉ xóa đúng hai tệp do chương trình này ghi ra rồi gỡ thư mục
+/// rỗng, nên thư mục có thêm thứ khác vẫn còn. Bản đang mở thì Windows không cho xóa, để lần sau.
+fn remove_old_versions(current: &Path) {
+    let version_of = |name: &str| {
+        let version = name.strip_prefix("portable-").unwrap_or(name).to_string();
+        (version.contains('.') && version.chars().all(|c| c.is_ascii_digit() || c == '.')).then_some(version)
+    };
+    let Some(entries) = current.parent().and_then(|dir| fs::read_dir(dir).ok()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let is_plain_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        if dir == current || !is_plain_dir || version_of(&entry.file_name().to_string_lossy()).is_none() {
+            continue;
+        }
+        if fs::remove_file(dir.join("syssweep.exe")).is_ok() {
+            let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
+            let _ = fs::remove_dir(&dir);
+        }
+    }
+}
+
 fn has_webview2() -> bool {
     [
         (win::HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\"),
@@ -230,6 +253,7 @@ fn launch() -> Result<(), String> {
     if let Ok(portable) = env::current_exe() {
         command.env("SYSSWEEP_PORTABLE", portable);
     }
+    remove_old_versions(&dir);
     command.spawn().map(|_| ()).map_err(|e| {
         format!(
             "Không mở được SysSweep:\n{}\n\n{e}\n\nPhần mềm diệt virus có thể đã chặn tệp này.",
@@ -263,6 +287,23 @@ mod tests {
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "không để lại tệp tạm");
         assert!(place_file(&dir.join("khong-co").join("a.exe"), b"a").is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_old_versions_are_removed() {
+        let root = env::temp_dir().join(format!("syssweep-ban-cu-{}", std::process::id()));
+        for name in ["portable-1.8.0", "portable-1.9.0", "1.7.0", "hop-den", "portable-khac", "portable-1.6.0"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join("syssweep.exe"), b"a").unwrap();
+            fs::write(root.join(name).join("WebView2Loader.dll"), b"b").unwrap();
+        }
+        fs::write(root.join("portable-1.6.0").join("cua-toi.txt"), b"c").unwrap();
+        remove_old_versions(&root.join("portable-1.9.0"));
+        let left = |name: &str| root.join(name).exists();
+        assert!(!left("portable-1.8.0") && !left("1.7.0"));
+        assert!(left("portable-1.9.0") && left("hop-den") && left("portable-khac"));
+        assert!(root.join("portable-1.6.0").join("cua-toi.txt").exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

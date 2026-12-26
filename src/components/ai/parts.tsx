@@ -16,5 +16,5 @@ export function useSelection<T extends { path: string; lockedReason: string | nu
     if (!next.delete(path)) next.add(path);
     setSelected(next);
   };
-  return { selected, toggle, chosen: items.filter((i) => !i.lockedReason && selected.has(i.path)) };
+  return { selected, setSelected, toggle, chosen: items.filter((i) => !i.lockedReason && selected.has(i.path)) };
 }

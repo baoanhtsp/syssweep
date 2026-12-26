@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
-import { groupByProject, toggleGroup } from "../lib/aiTemp";
+import { groupByProject } from "../lib/aiTemp";
 import {
   deleteAiTemp,
   extractErrorMessage,
@@ -16,7 +16,7 @@ import type { AiTempItem, AiTempReport } from "../types/api";
 import type { PanelProps } from "./ai/parts";
 import { ErrorBanner } from "./ErrorBanner";
 import { ScanProgress } from "./ScanProgress";
-import { CARD, CHECKBOX, DANGER, Empty, FIELD, LINES, MUTED, Row, SECONDARY, Section } from "./ui";
+import { CARD, DANGER, Empty, FIELD, LINES, MUTED, Row, SECONDARY, Section, SelectAll } from "./ui";
 
 const IDLE_OPTIONS = [12, 24, 72, 168] as const;
 
@@ -159,21 +159,16 @@ export const AiTempPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDelete
         <>
           {groups.map((group) => {
             const name = group.project ?? t("ai.unknownProject");
-            const picked = group.items.filter((i) => selected.has(i.path)).length;
             return (
               <Section
                 key={name}
                 title={name}
                 lead={
-                  <input
-                    type="checkbox"
-                    aria-label={t("ai.selectGroup").replace("{name}", name)}
-                    checked={picked === group.items.length}
-                    ref={(el) => {
-                      if (el) el.indeterminate = picked > 0 && picked < group.items.length;
-                    }}
-                    onChange={() => setSelected(toggleGroup(selected, group))}
-                    className={CHECKBOX}
+                  <SelectAll
+                    ids={group.items.map((i) => i.path)}
+                    selected={selected}
+                    onChange={setSelected}
+                    label={t("ai.selectGroup").replace("{name}", name)}
                   />
                 }
                 actions={<span className="text-sm font-semibold tabular-nums">{fmtBytes(group.bytes)}</span>}

@@ -76,6 +76,9 @@ pub struct DeleteOptions {
     /// Chỉ `delete_ai_temp` bật: khóa chung của công cụ AI được thay bằng các phép kiểm riêng ở
     /// `disk::ai_temp`. Vùng bảo vệ của người dùng và dự án đã đăng ký vẫn được giữ.
     ai_temp: bool,
+    /// Người dùng chọn đúng mục này để xóa: xóa cả tệp chỉ đọc, và gỡ các liên kết nằm bên trong
+    /// (chỉ gỡ liên kết, không đụng nơi nó trỏ tới). Không có thì thư mục đã chọn không bao giờ hết.
+    whole: bool,
 }
 
 impl DeleteOptions {
@@ -88,6 +91,7 @@ impl DeleteOptions {
             permanent,
             older_than: cutoff_for(min_age_hours),
             ai_temp: false,
+            whole: false,
         }
     }
 }
@@ -310,7 +314,7 @@ fn remove_entry(parent: &PinnedDir, name: &std::ffi::OsStr, opts: DeleteOptions)
         return Tally::skip();
     }
     let md = match fs::symlink_metadata(&real) {
-        Ok(md) if opts.ai_temp && md.file_type().is_symlink() => {
+        Ok(md) if opts.whole && md.file_type().is_symlink() => {
             return if remove_link(&real) { Tally::default() } else { Tally::skip() };
         }
         Ok(md) if is_reparse_point(&md) => return Tally::skip(),
@@ -339,7 +343,7 @@ fn remove_entry(parent: &PinnedDir, name: &std::ffi::OsStr, opts: DeleteOptions)
             if md.is_file() && is_old(&md, opts.older_than) =>
         {
             let bytes = if opts.ai_temp && has_other_names(&file) { 0 } else { md.len() };
-            if delete_by_handle(&file, opts.ai_temp) {
+            if delete_by_handle(&file, opts.whole) {
                 Tally { bytes, files: 1, ..Tally::default() }
             } else {
                 Tally::skip()
@@ -365,7 +369,7 @@ fn remove_dir(real: &Path, shown: &Path, md: &Metadata, opts: DeleteOptions) -> 
         None => return Tally::skip(),
     };
     // Lệnh xóa thư mục tự thất bại khi bên trong còn tệp.
-    if dir_is_old && open_for_delete(real).is_some_and(|(f, md)| md.is_dir() && delete_by_handle(&f, opts.ai_temp)) {
+    if dir_is_old && open_for_delete(real).is_some_and(|(f, md)| md.is_dir() && delete_by_handle(&f, opts.whole)) {
         total.dirs += 1;
     }
     total
@@ -403,7 +407,7 @@ pub fn delete_path(path: &Path, permanent: bool) -> Tally {
                 // Ổ mạng: luật bảo vệ chỉ hiểu dạng Z:\..., nên giữ cách viết của người dùng.
                 dir.shown = path.parent().unwrap_or(parent).to_path_buf();
             }
-            remove_entry(&dir, name, DeleteOptions::new(permanent, 0))
+            remove_entry(&dir, name, DeleteOptions { whole: true, ..DeleteOptions::new(permanent, 0) })
         }
         None => Tally::skip(),
     }
@@ -440,7 +444,7 @@ pub fn delete_ai_temp(path: &Path) -> Result<Tally, String> {
             "Kept because a program has a file inside open. Nothing was deleted"
         ))?;
 
-    let opts = DeleteOptions { permanent: true, older_than: None, ai_temp: true };
+    let opts = DeleteOptions { permanent: true, older_than: None, ai_temp: true, whole: true };
     let tally = remove_entry(&dir, &aside_name, opts);
     if fs::symlink_metadata(&aside).is_ok() {
         let _ = fs::rename(&aside, &original);
@@ -621,6 +625,23 @@ mod tests {
         assert!(PinnedDir::open_child(&t.0.join(r"tam\bay"), &t.0).is_none());
         assert!(goes_through_link(&t.0.join(r"tam\bay\giu.txt")));
         assert!(!goes_through_link(&precious));
+    }
+
+    #[test]
+    fn chosen_folder_goes_completely_with_its_links_and_read_only_files() {
+        for permanent in [true, false] {
+            let t = TempTree::new("nguyen_thu_muc");
+            let precious = t.file(r"quy\giu.txt", 72);
+            let read_only = t.file(r"chon\chi-doc.txt", 72);
+            let mut mode = fs::metadata(&read_only).unwrap().permissions();
+            mode.set_readonly(true);
+            fs::set_permissions(&read_only, mode).unwrap();
+            t.junction(r"chon\loi-noi", &t.0.join("quy"));
+            let r = delete_path(&t.0.join("chon"), permanent);
+            assert_eq!((r.files, r.skipped), (1, 0), "permanent={permanent}");
+            assert!(!t.0.join("chon").exists());
+            assert!(precious.exists());
+        }
     }
 
     #[test]

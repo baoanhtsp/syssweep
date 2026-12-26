@@ -49,14 +49,14 @@ import {
   runQuickClean,
   setAlertIgnored,
 } from "../lib/api";
-import { cleanOutcome, cleanSummary } from "../lib/cleanResult";
+import { cleanSummary, junkOutcome } from "../lib/cleanResult";
 import { moveAlert, sortAlerts } from "../lib/healthAlerts";
 import { checkTone, type StatusTone } from "../lib/protection";
 import { quickFixes, quickFixOf, type QuickFix } from "../lib/quickFix";
 import { markFilesChanged, pageCache, usePageData } from "../lib/usePageData";
 import type {
   ConfirmOptions,
-  OptimizerTab,
+  PageTab,
   OverviewAlert,
   PageId,
   SystemOverview,
@@ -65,7 +65,7 @@ import type {
 } from "../types/api";
 
 interface DashboardPageProps {
-  onNavigate: (page: PageId, tab?: OptimizerTab | null) => void;
+  onNavigate: (page: PageId, tab?: PageTab | null) => void;
   onAdminDetected: (isAdmin: boolean) => void;
   onRequestElevate: () => void;
   onConfirm: (opts: ConfirmOptions) => void;
@@ -165,7 +165,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onToast("success", t("opt.boot.cleanSids"), (await cleanTempOrphanedSids()).message);
             } else {
               const res = await runQuickClean(["user_temp"], false, 24);
-              const outcome = cleanOutcome(res);
+              const outcome = junkOutcome(res);
               onToast(outcome.kind, t(outcome.titleKey), cleanSummary(res, t, fmtBytes, fmtNumber));
             }
           } catch (err) {
@@ -299,7 +299,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
             </div>
             <div className="w-full lg:w-72 xl:w-80">
-              <FreedByMonth history={cleanHistory} onOpen={() => onNavigate("exclusions")} />
+              <FreedByMonth history={cleanHistory} onOpen={() => onNavigate("clean", "history")} />
             </div>
           </section>
 
@@ -427,7 +427,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             />
             <Metric
               icon={TriangleAlert}
-              tile="from-rose-500 to-red-500"
+              tile={data.bootErrorCount > 0 ? "from-rose-500 to-red-500" : "from-slate-400 to-slate-500"}
               label={t("dash.bootErrors")}
               value={bootUnknown ? "—" : fmtNumber(data.bootErrorCount)}
               tone={bootUnknown ? MUTED : data.bootErrorCount > 0 ? WARN : STRONG}

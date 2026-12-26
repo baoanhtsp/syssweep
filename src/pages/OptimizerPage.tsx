@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ExternalLink, Lock, Trash2 } from "lucide-react";
+import { ExternalLink, Lock, Shield, Trash2 } from "lucide-react";
 import { AppIcon } from "../components/AppIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
@@ -8,10 +8,10 @@ import { WorkBadge } from "../components/WorkBadge";
 import {
   BAD,
   Busy,
-  CHECKBOX,
   Empty,
   FIELD,
   IconButton,
+  LINES,
   MUTED,
   Note,
   Row,
@@ -19,6 +19,7 @@ import {
   STRONG,
   SearchBox,
   Section,
+  SubHead,
   Switch,
   Tabs,
   WARN,
@@ -27,11 +28,13 @@ import { useI18n } from "../i18n";
 import {
   cleanTempOrphanedSids,
   extractErrorMessage,
+  fmtBytes,
   fmtDateTime,
   fmtDayMonth,
   fmtDecimal,
   fmtDurationSec,
   fmtNumber,
+  fmtTime,
   getBootDiagnostics,
   listPowerPlans,
   listStartupItems,
@@ -45,6 +48,8 @@ import {
   terminateProcess,
   toggleStartupItem,
 } from "../lib/api";
+import { plainName, programPath, serviceTitles } from "../lib/displayNames";
+import { groupProcesses } from "../lib/processGroups";
 import { serviceChangeWarnings, type ServiceMode } from "../lib/serviceChange";
 import { pageCache, usePageData } from "../lib/usePageData";
 import type {
@@ -83,6 +88,15 @@ const STARTUP_SCOPES = [
   "RunOnce",
   "StoreApp",
 ] as const satisfies readonly StartupItem["scope"][];
+
+const NeedsAdmin: React.FC = () => {
+  const { t } = useI18n();
+  return (
+    <span role="img" title={t("common.adminRequired")} aria-label={t("common.adminRequired")} className="shrink-0">
+      <Shield className={`w-4 h-4 ${MUTED}`} />
+    </span>
+  );
+};
 
 const BootEvents: React.FC<{
   title: string;
@@ -140,7 +154,6 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
   const servicesData = usePageData("services", listThirdPartyServices, tab === "services");
   const { data: services, error: servicesError } = servicesData;
   const [servicesSearch, setServicesSearch] = useState("");
-  const [onlyErrorServices, setOnlyErrorServices] = useState(false);
 
   const powerData = usePageData("power", listPowerPlans, tab === "power");
   const { data: power } = powerData;
@@ -189,18 +202,14 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
   const filteredServices = useMemo(() => {
     if (!services) return [];
     const q = servicesSearch.trim().toLowerCase();
-    return services
-      .filter((svc) => {
-        if (onlyErrorServices && !svc.isErrorProne) return false;
-        if (!q) return true;
-        return (
-          svc.name.toLowerCase().includes(q) ||
-          svc.displayName.toLowerCase().includes(q) ||
-          svc.pathName.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => Number(b.isErrorProne) - Number(a.isErrorProne));
-  }, [services, servicesSearch, onlyErrorServices]);
+    return services.filter(
+      (svc) =>
+        !q ||
+        svc.name.toLowerCase().includes(q) ||
+        svc.displayName.toLowerCase().includes(q) ||
+        svc.pathName.toLowerCase().includes(q)
+    );
+  }, [services, servicesSearch]);
 
   const filteredProcesses = useMemo(() => {
     if (!procReport) return [];
@@ -214,7 +223,15 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
     );
   }, [procReport, procSearch]);
 
-  const { shown: shownProcesses, more: moreProcesses } = useShowMore(filteredProcesses);
+  const serviceNames = useMemo(() => serviceTitles(services ?? []), [services]);
+  const processGroups = useMemo(() => groupProcesses(filteredProcesses), [filteredProcesses]);
+  const { shown: shownGroups, more: moreProcesses } = useShowMore(processGroups);
+  const [openPrograms, setOpenPrograms] = useState<Set<string>>(new Set());
+  const toggleProgram = (key: string) => {
+    const next = new Set(openPrograms);
+    if (!next.delete(key)) next.add(key);
+    setOpenPrograms(next);
+  };
 
   // Actions
   const handleCleanOrphanedSids = () => {
@@ -446,6 +463,83 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
     );
   }, [boot]);
 
+  const loadCells = ({ cpuPercent, ramMb }: { cpuPercent: number; ramMb: number }) => (
+    <>
+      <span className={`w-24 shrink-0 text-right text-sm tabular-nums ${cpuPercent >= 10 ? `font-semibold ${WARN}` : MUTED}`}>
+        CPU {fmtDecimal(cpuPercent, 1)}%
+      </span>
+      <span className={`w-20 shrink-0 text-right text-sm tabular-nums ${MUTED}`}>{fmtBytes(ramMb * 1024 * 1024)}</span>
+    </>
+  );
+
+  /** `nested`: nằm trong nhóm cùng chương trình, tên và đường dẫn đã có ở hàng của nhóm. */
+  const processRow = (proc: LiveProcessItem, nested = false) => {
+  const locked = proc.isProtectedSystem || !proc.startedAt;
+  return (
+    <Row
+      key={`${proc.pid}-${proc.name}`}
+      icon={!nested && <AppIcon name={proc.name} source={proc.path} />}
+      title={nested ? `PID ${proc.pid}` : proc.name}
+      tag={!nested && proc.workRelated && <WorkBadge />}
+      warn={
+        proc.isImpostor && (
+          <span title={t("opt.proc.impostorTip")} className={`font-semibold ${BAD}`}>
+            {t("opt.proc.impostor")}
+          </span>
+        )
+      }
+      detail={!nested && `PID ${proc.pid}${proc.path && ` · ${proc.path}`}`}
+      detailTitle={proc.path}
+    >
+      {loadCells(proc)}
+      <IconButton
+        label={t("opt.proc.openLocation")}
+        disabled={!proc.path}
+        onClick={() => void handleOpenProcessLocation(proc.path)}
+      >
+        <ExternalLink className="w-4 h-4" />
+      </IconButton>
+      <span className="w-16 shrink-0 flex justify-center">
+        {locked ? (
+          <span
+            role="img"
+            title={t(proc.isProtectedSystem ? "opt.proc.protectedTip" : "opt.proc.noAccessTip")}
+            aria-label={t(proc.isProtectedSystem ? "opt.proc.protectedTip" : "opt.proc.noAccessTip")}
+          >
+            <Lock className="w-4 h-4 text-slate-400 dark:text-zinc-500" />
+          </span>
+        ) : (
+          <button type="button" onClick={() => handleTerminateProcess(proc)} className={SECONDARY}>
+            {t("opt.proc.terminate")}
+          </button>
+        )}
+      </span>
+    </Row>
+  );
+  };
+
+  const headed = <T,>(title: string, items: T[], row: (item: T) => React.ReactNode) =>
+    items.length > 0 && (
+      <React.Fragment key={title}>
+        <SubHead title={`${title} (${fmtNumber(items.length)})`} />
+        {items.map(row)}
+      </React.Fragment>
+    );
+
+  const onOffGroups = <T extends { enabled: boolean }>(items: T[], row: (item: T) => React.ReactNode) => [
+    headed(t("common.enabled"), items.filter((x) => x.enabled), row),
+    headed(t("common.disabled"), items.filter((x) => !x.enabled), row),
+  ];
+
+  const serviceGroups = (items: ServiceItem[], row: (svc: ServiceItem) => React.ReactNode) => {
+    const normal = items.filter((x) => !x.isErrorProne);
+    return [
+      headed(t("opt.svc.groupHeavy"), items.filter((x) => x.isErrorProne), row),
+      headed(t("opt.svc.groupRunning"), normal.filter((x) => x.state === "Running"), row),
+      headed(t("opt.svc.groupStopped"), normal.filter((x) => x.state !== "Running"), row),
+    ];
+  };
+
   const spinner = <Busy label={t("common.loading")} />;
   const errorBanner = active.error && (
     <ErrorBanner
@@ -520,7 +614,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                         title={`${fmtDateTime(entry.timestamp)} — ${fmtDurationSec(entry.durationSeconds)}`}
                         className={`flex-1 min-w-0 text-center text-xs tabular-nums ${MUTED}`}
                       >
-                        {Math.round(entry.durationSeconds)}
+                        {fmtDecimal(entry.durationSeconds, entry.durationSeconds < 10 ? 1 : 0)}
                         <div className="mt-1 h-20 flex items-end border-b border-slate-200 dark:border-zinc-800">
                           <div
                             className={`mx-auto w-full max-w-10 rounded-t-md ${
@@ -534,6 +628,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                           />
                         </div>
                         <div className="mt-1 truncate">{fmtDayMonth(entry.timestamp)}</div>
+                        <div className="truncate">{fmtTime(Date.parse(entry.timestamp))}</div>
                       </div>
                     ))}
                   </div>
@@ -603,15 +698,16 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
           >
             {filteredStartup.length === 0
               ? emptyList(!!startup, "opt.startup.empty")
-              : filteredStartup.map((item) => (
+              : onOffGroups(filteredStartup, (item) => (
                   <Row
                     key={item.id}
                     icon={<AppIcon name={item.name} source={item.command} />}
-                    title={item.name}
+                    title={plainName(item.name)}
+                    titleHint={item.name}
                     tag={
                       <>
-                        {t(`opt.startup.cat.${item.category}`)} · {startupScopeLabel(item.scope)}
-                        {item.canToggle && item.requiresAdmin && !isAdmin && ` · ${t("common.adminRequired")}`}
+                        {item.category !== "app" && `${t(`opt.startup.cat.${item.category}`)} · `}
+                        {startupScopeLabel(item.scope)}
                         {item.workRelated && (
                           <>
                             {" · "}
@@ -620,9 +716,11 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                         )}
                       </>
                     }
-                    detail={item.command}
+                    warn={item.missing && t("opt.missing")}
+                    detail={programPath(item.command)}
                     detailTitle={item.command}
                   >
+                    {item.canToggle && item.requiresAdmin && !isAdmin && <NeedsAdmin />}
                     {item.canToggle ? (
                       <Switch on={item.enabled} label={item.name} onClick={() => handleToggleStartup(item)} />
                     ) : (
@@ -630,7 +728,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                         title={t(item.scope === "RunOnce" ? "opt.startup.viewOnlyRunOnce" : "opt.startup.viewOnlyStore")}
                         className={`shrink-0 text-xs ${MUTED}`}
                       >
-                        {item.enabled ? t("common.enabled") : t("common.disabled")} · {t("opt.startup.viewOnly")}
+                        {t("opt.startup.viewOnly")}
                       </span>
                     )}
                   </Row>
@@ -649,15 +747,19 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
           >
             {filteredTasks.length === 0
               ? emptyList(!!tasks, "opt.tasks.empty")
-              : filteredTasks.map((task) => (
+              : onOffGroups(filteredTasks, (task) => (
                   <Row
                     key={`${task.taskPath}${task.taskName}`}
                     icon={<AppIcon name={task.taskName} source={task.action} />}
-                    title={task.taskName}
+                    title={plainName(task.taskName, task.action)}
                     titleHint={`${task.taskPath}${task.taskName}`}
                     tag={
                       <>
-                        {[task.enabled && task.state === "Ready" ? "" : taskStateLabel(task), task.author]
+                        {[
+                          task.state === "Ready" || !task.enabled ? "" : taskStateLabel(task),
+                          // Tác giả dạng "MÁY\\người dùng" chỉ là tài khoản đang dùng, không cho biết gì thêm
+                          task.author.includes("\\") ? "" : task.author,
+                        ]
                           .filter(Boolean)
                           .join(" · ")}
                         {task.workRelated && (
@@ -668,7 +770,8 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                         )}
                       </>
                     }
-                    detail={task.action || "—"}
+                    warn={task.missing && t("opt.missing")}
+                    detail={programPath(task.action) || "—"}
                     detailTitle={task.action}
                   >
                     <Switch
@@ -696,42 +799,27 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
             title={t("opt.tabServices")}
             hint={t("opt.svc.hint")}
             actions={
-              <>
-                <label className={`mr-2 inline-flex items-center gap-2 text-sm cursor-pointer ${MUTED}`}>
-                  <input
-                    type="checkbox"
-                    checked={onlyErrorServices}
-                    onChange={(e) => setOnlyErrorServices(e.target.checked)}
-                    className={CHECKBOX}
-                  />
-                  {t("opt.svc.onlyErrors")}
-                </label>
-                <SearchBox value={servicesSearch} onChange={setServicesSearch} placeholder={t("common.search")} />
-              </>
+              <SearchBox value={servicesSearch} onChange={setServicesSearch} placeholder={t("common.search")} />
             }
           >
             {filteredServices.length === 0
               ? emptyList(!!services, "opt.svc.empty")
-              : filteredServices.map((svc) => (
+              : serviceGroups(filteredServices, (svc) => (
                   <Row
                     key={svc.name}
                     icon={<AppIcon name={svc.displayName} source={svc.pathName} />}
-                    title={svc.displayName}
+                    title={serviceNames.get(svc.name) ?? svc.displayName}
                     titleHint={svc.name}
                     tag={
                       <>
-                        {serviceStateLabel(svc.state)}
-                        {svc.workRelated && (
-                          <>
-                            {" · "}
-                            <WorkBadge />
-                          </>
-                        )}
+                        {/* Nhóm bên dưới đã chia theo đang chạy và đã dừng */}
+                        {svc.isErrorProne && serviceStateLabel(svc.state)}
+                        {svc.workRelated && <WorkBadge />}
                       </>
                     }
                     // Chỉ tô vàng dịch vụ hay lỗi; lời nhắc thường để chữ xám
                     warn={svc.isErrorProne ? svc.note : undefined}
-                    detail={svc.isErrorProne || !svc.note ? svc.pathName : `${svc.note} · ${svc.pathName}`}
+                    detail={[!svc.isErrorProne && svc.note, programPath(svc.pathName)].filter(Boolean).join(" · ")}
                     detailTitle={`${svc.name}\n${svc.pathName}`}
                   >
                     <select
@@ -815,53 +903,41 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
             >
               {filteredProcesses.length === 0
                 ? emptyList(!!procReport, "opt.proc.empty")
-                : shownProcesses.map((proc) => {
-                    const locked = proc.isProtectedSystem || !proc.startedAt;
+                : shownGroups.map((g) => {
+                    if (g.items.length === 1) return processRow(g.items[0]);
+                    const [first] = g.items;
+                    const open = openPrograms.has(g.key);
                     return (
-                      <Row
-                        key={`${proc.pid}-${proc.name}`}
-                        icon={<AppIcon name={proc.name} source={proc.path} />}
-                        title={proc.name}
-                        tag={proc.workRelated && <WorkBadge />}
-                        warn={
-                          proc.isImpostor && (
-                            <span title={t("opt.proc.impostorTip")} className={`font-semibold ${BAD}`}>
-                              {t("opt.proc.impostor")}
-                            </span>
-                          )
-                        }
-                        detail={`PID ${proc.pid}${proc.path && ` · ${proc.path}`}`}
-                        detailTitle={proc.path}
-                      >
-                        <span className={`w-24 shrink-0 text-right text-sm tabular-nums ${proc.cpuPercent >= 10 ? `font-semibold ${WARN}` : MUTED}`}>
-                          CPU {fmtDecimal(proc.cpuPercent, 1)}%
-                        </span>
-                        <span className={`w-20 shrink-0 text-right text-sm tabular-nums ${MUTED}`}>
-                          {fmtNumber(proc.ramMb)} MB
-                        </span>
-                        <IconButton
-                          label={t("opt.proc.openLocation")}
-                          disabled={!proc.path}
-                          onClick={() => void handleOpenProcessLocation(proc.path)}
+                      <div key={g.key}>
+                        <Row
+                          icon={<AppIcon name={first.name} source={first.path} />}
+                          title={first.name}
+                          tag={
+                            <>
+                              {t("opt.proc.count").replace("{n}", fmtNumber(g.items.length))}
+                              {g.items.some((p) => p.workRelated) && (
+                                <>
+                                  {" · "}
+                                  <WorkBadge />
+                                </>
+                              )}
+                            </>
+                          }
+                          detail={first.path}
+                          detailTitle={first.path}
+                          expanded={open}
+                          onExpand={() => toggleProgram(g.key)}
                         >
-                          <ExternalLink className="w-4 h-4" />
-                        </IconButton>
-                        <span className="w-16 shrink-0 flex justify-center">
-                          {locked ? (
-                            <span
-                              role="img"
-                              title={t(proc.isProtectedSystem ? "opt.proc.protectedTip" : "opt.proc.noAccessTip")}
-                              aria-label={t(proc.isProtectedSystem ? "opt.proc.protectedTip" : "opt.proc.noAccessTip")}
-                            >
-                              <Lock className="w-4 h-4 text-slate-400 dark:text-zinc-500" />
-                            </span>
-                          ) : (
-                            <button type="button" onClick={() => handleTerminateProcess(proc)} className={SECONDARY}>
-                              {t("opt.proc.terminate")}
-                            </button>
-                          )}
-                        </span>
-                      </Row>
+                          {loadCells(g)}
+                          {/* Chừa chỗ hai nút của hàng lẻ để cột CPU, RAM thẳng nhau */}
+                          <span className="w-19 shrink-0" />
+                        </Row>
+                        {open && (
+                          <div className={`pl-10 bg-slate-50/50 dark:bg-zinc-800/20 border-t border-slate-100 dark:border-zinc-800 ${LINES}`}>
+                            {g.items.map((p) => processRow(p, true))}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
               {moreProcesses}

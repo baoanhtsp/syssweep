@@ -4,7 +4,7 @@ pub mod process;
 use crate::{tr, trs};
 use crate::util::work::is_work_related;
 use crate::util::{
-    app_data_dir, decimal, env_path, is_admin, now_iso, ps_quote, reg_create_key, reg_enum_string_values,
+    app_data_dir, command_target_missing, decimal, env_path, is_admin, now_iso, ps_quote, reg_create_key, reg_enum_string_values,
     reg_enum_subkeys, reg_open_key, reg_query_binary, reg_query_dword, reg_set_binary,
     run_command_hidden, run_powershell, run_powershell_timeout, to_wide_null, windows_dir, with_rollback, RollbackDraft,
     RollbackSnapshot, ServiceSnapshot, TaskBackupRef,
@@ -95,6 +95,9 @@ pub struct StartupItem {
     /// Đang phục vụ dự án hoặc công cụ AI, lập trình.
     #[serde(default)]
     pub work_related: bool,
+    /// Tệp chạy không còn trên máy.
+    #[serde(default)]
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +115,9 @@ pub struct ScheduledTaskItem {
     /// Đang phục vụ dự án hoặc công cụ AI, lập trình.
     #[serde(default)]
     pub work_related: bool,
+    /// Tệp chạy không còn trên máy.
+    #[serde(default)]
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -528,6 +534,7 @@ fn startup_item(scope: &str, name: String, command: String, enabled: bool) -> St
         id: format!("{scope}::{name}"),
         category: classify_startup_category(&name, &command),
         work_related: is_work_related(&name, &command),
+        missing: command_target_missing(&command),
         name,
         command,
         // Ba phạm vi RunOnce gộp chung một nhãn; mã mục vẫn phân biệt.
@@ -732,7 +739,7 @@ $tasks = Get-ScheduledTask -ErrorAction SilentlyContinue |
     }
     let val: serde_json::Value = serde_json::from_str(&out)
         .map_err(|e| tr!(
-            "Không phân tích được danh sách Scheduled Tasks: {e}",
+            "Không đọc được danh sách tác vụ hẹn giờ: {e}",
             "Could not read the list of scheduled tasks: {e}"
         ))?;
     let mut items: Vec<ScheduledTaskItem> = if val.is_array() {
@@ -747,6 +754,7 @@ $tasks = Get-ScheduledTask -ErrorAction SilentlyContinue |
 
     for item in &mut items {
         item.work_related = is_work_related(&item.task_name, &item.action);
+        item.missing = command_target_missing(&item.action);
     }
     items.sort_by(|a, b| {
         b.enabled
@@ -862,7 +870,7 @@ fn delete_task_backup(reference: &TaskBackupRef) {
 
 fn check_task_target(task_path: &str, task_name: &str) -> Result<(), String> {
     if task_name.trim().is_empty() {
-        return Err(tr!("Tên Scheduled Task không được trống", "The scheduled task name cannot be empty"));
+        return Err(tr!("Tên tác vụ hẹn giờ không được trống", "The scheduled task name cannot be empty"));
     }
     if task_path.trim().to_lowercase().starts_with(r"\microsoft\") {
         return Err(tr!("Không cho phép tác động lên tác vụ hệ thống của Microsoft", "Microsoft system tasks cannot be changed"));
@@ -1080,7 +1088,7 @@ fn annotate_service(
             "Dịch vụ ASUS Armoury Crate — chạy nhiều tiến trình nền",
             "ASUS Armoury Crate service. Runs many background processes"
         )),
-        ("asuscertservice", trs!("Dịch vụ ASUS bổ trợ — có thể chuyển sang Manual", "ASUS helper service. Can be set to Manual")),
+        ("asuscertservice", trs!("Dịch vụ ASUS bổ trợ — có thể chuyển sang Thủ công", "ASUS helper service. Can be set to Manual")),
         ("nahimic", trs!(
             "Dịch vụ hiệu ứng âm thanh Nahimic — hay gây xung đột ứng dụng",
             "Nahimic audio effects service. Often conflicts with other apps"

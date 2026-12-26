@@ -415,7 +415,8 @@ pub fn scan_ai_models() -> Result<AiModelsReport, String> {
         })
         .collect();
     models.extend(ollama_models());
-    models.retain(|m| m.size_bytes > 0);
+    // Mục vài KB (chỉ có tệp cấu hình) xóa không được gì mà mô hình khác có thể đang cần
+    models.retain(|m| m.size_bytes >= 1 << 20);
     models.sort_by_key(|m| (m.locked_reason.is_some(), std::cmp::Reverse(m.size_bytes)));
     Ok(AiModelsReport { docker, wsl, models, projects_checked, duration_ms: started.elapsed().as_millis() as u64 })
 }

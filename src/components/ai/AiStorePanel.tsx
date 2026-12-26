@@ -15,11 +15,11 @@ import {
   scanAiStore,
 } from "../../lib/api";
 import { pageCache, usePageData, useRemembered } from "../../lib/usePageData";
-import type { CompressResult } from "../../types/api";
+import type { AiStoreItem, CompressResult } from "../../types/api";
 import { AiTempPanel } from "../AiTempPanel";
 import { ErrorBanner } from "../ErrorBanner";
 import { ScanProgress } from "../ScanProgress";
-import { CARD, DANGER, Empty, PRIMARY, Row, SECONDARY, Section } from "../ui";
+import { CARD, DANGER, Empty, Fold, PRIMARY, Row, SECONDARY, Section, SelectAll, SubHead } from "../ui";
 import { useSelection, type PanelProps } from "./parts";
 
 const IDLE_DAYS = [3, 7, 30, 90] as const;
@@ -32,7 +32,8 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
   // Nén chạy nhiều phút: giữ trong bộ nhớ đệm để đổi trang rồi quay lại vẫn thấy đang chạy
   const work = usePageData<CompressResult>("work.aiCompress", () => Promise.reject(new Error()), false);
   const items = store.data?.items ?? [];
-  const { selected, toggle, chosen } = useSelection(items);
+  const { selected, setSelected, toggle, chosen } = useSelection(items);
+  const free = items.filter((i) => !i.lockedReason);
 
   const groups = store.data?.conversations ?? [];
   const ready = groups.filter((g) => g.compressibleFiles > 0);
@@ -91,6 +92,23 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
       },
     });
 
+  const locked = items.filter((i) => i.lockedReason !== null);
+  const itemRow = (i: AiStoreItem) => (
+    <Row
+      key={i.path}
+      icon={<AppIcon name={i.tool} source={aiToolIcon(i.tool)} />}
+      title={i.name}
+      detail={i.lockedReason ?? t(`aid.kind.${i.kind}`)}
+      detailTitle={i.path}
+      locked={i.lockedReason !== null}
+      checked={selected.has(i.path)}
+      onToggle={i.lockedReason ? undefined : () => toggle(i.path)}
+      value={fmtBytes(i.sizeBytes)}
+      date={fmtDateTime(i.lastUsed)}
+      onOpen={() => onOpen(i.path)}
+    />
+  );
+
   if (work.loading) {
     return (
       <div className={CARD}>
@@ -131,7 +149,7 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
                 </select>
                 <button type="button" className={PRIMARY} disabled={readyBytes === 0 || store.loading} onClick={compress}>
                   <Archive className="w-4 h-4" />
-                  {t("aid.compress")} ({fmtBytes(readyBytes)})
+                  {t("aid.compress")}
                 </button>
               </>
             }
@@ -141,7 +159,8 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
               <Row
                 key={g.id}
                 icon={<AppIcon name={g.tool} source={aiToolIcon(g.tool)} />}
-                title={`${g.tool} · ${fmtNumber(g.fileCount)} ${t("common.files", g.fileCount)}`}
+                title={g.tool}
+                tag={`${fmtNumber(g.fileCount)} ${t("common.files", g.fileCount)}`}
                 detail={
                   g.compressibleFiles > 0
                     ? t("aid.canCompress").replace("{size}", fmtBytes(g.compressibleBytes))
@@ -175,29 +194,36 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
             }
           >
             {items.length === 0 && <Empty>{t("aid.itemsEmpty")}</Empty>}
-            {items.map((i) => (
-              <Row
-                key={i.path}
-                icon={<AppIcon name={i.tool} source={aiToolIcon(i.tool)} />}
-                title={i.name}
-                detail={i.lockedReason ?? t(`aid.kind.${i.kind}`)}
-                detailTitle={i.path}
-                locked={i.lockedReason !== null}
-                checked={selected.has(i.path)}
-                onToggle={i.lockedReason ? undefined : () => toggle(i.path)}
-                value={fmtBytes(i.sizeBytes)}
-                date={fmtDateTime(i.lastUsed)}
-                onOpen={() => onOpen(i.path)}
-              />
-            ))}
+            {free.length > 1 && (
+            <SubHead
+              lead={
+                <SelectAll
+                  ids={free.map((i) => i.path)}
+                  selected={selected}
+                  onChange={setSelected}
+                  label={t("common.selectAll")}
+                  text={t("common.selectAll")}
+                />
+              }
+              title={`${t("aid.freeGroup")} (${fmtNumber(free.length)})`}
+              value={fmtBytes(free.reduce((sum, i) => sum + i.sizeBytes, 0))}
+            />
+            )}
+            {free.map(itemRow)}
+            {locked.length > 0 && (
+              <Fold
+                title={`${t("aid.lockedGroup")} (${fmtNumber(locked.length)})`}
+                note={t("aid.lockedNote")}
+                value={fmtBytes(locked.reduce((sum, i) => sum + i.sizeBytes, 0))}
+              >
+                {locked.map(itemRow)}
+              </Fold>
+            )}
           </Section>
         </>
       ) : null}
 
-      <div className="space-y-2">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-50">{t("disk.tabAi")}</h2>
-        <AiTempPanel {...props} />
-      </div>
+      <AiTempPanel {...props} />
     </div>
   );
 };

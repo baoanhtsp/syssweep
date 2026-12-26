@@ -4,7 +4,7 @@ mod process;
 pub mod safe_delete;
 pub mod work;
 
-pub use process::{
+pub use process::{command_exe, command_target_missing, 
     run_command_hidden, run_command_hidden_timeout, run_powershell, run_powershell_timeout, run_program,
     system_dir, windows_dir,
 };
@@ -706,6 +706,17 @@ const PROFILE_SUBTREES: &[&str] = &[
     "appdata\\roaming\\thunderbird",
 ];
 
+/// Tin nhắn và phiên đăng nhập của phần mềm nhắn tin, thư của Outlook: chỉ thư mục đệm bên trong xóa được.
+const CHAT_DATA: &[&str] = &[
+    "appdata\\roaming\\zalodata",
+    "appdata\\roaming\\telegram desktop",
+    "appdata\\roaming\\viberpc",
+    "appdata\\roaming\\signal",
+    "appdata\\roaming\\skype",
+    "appdata\\local\\packages\\5319275a.whatsappdesktop_cv1g1gvanyjgm",
+    "appdata\\local\\microsoft\\outlook",
+];
+
 /// Hồ sơ trình duyệt nhân Chromium nằm trong `User Data`: chỉ các thư mục đệm này xóa được,
 /// phần còn lại là mật khẩu, cookie, dấu trang.
 const BROWSER_CACHE_DIRS: &[&str] = &[
@@ -764,6 +775,10 @@ impl ProtectionRoots {
         if file_name == ".env" || file_name.starts_with(".env.") {
             return true;
         }
+        // Ổ ảo chứa cả một hệ điều hành hay dữ liệu Docker, WSL
+        if file_name.ends_with(".vhdx") || file_name.ends_with(".vhd") {
+            return true;
+        }
         if DRIVE_SUBTREES.iter().any(|d| path_matches_subtree(in_drive, d))
             || is_python_install(in_drive)
             || self.cloud.iter().any(|c| path_matches_subtree(&norm, c))
@@ -810,6 +825,9 @@ fn protects_in_profile(inside: &str) -> bool {
         || inside.starts_with("appdata\\local\\microsoft\\windows\\usrclass.dat")
     {
         return true;
+    }
+    if CHAT_DATA.iter().any(|d| path_matches_subtree(inside, d)) {
+        return !inside.split('\\').any(|part| BROWSER_CACHE_DIRS.contains(&part));
     }
     if let Some((_, in_browser)) = inside
         .strip_prefix("appdata\\local\\")
@@ -939,6 +957,22 @@ fn build_builtin_exclusion_rules() -> Vec<ExclusionRule> {
             trs!(
                 "Mật khẩu, cookie, dấu trang của trình duyệt (chỉ cho phép dọn thư mục cache)",
                 "Browser passwords, cookies and bookmarks (only cache folders can be cleaned)"
+            ),
+        ),
+        (
+            "builtin-chat-data",
+            format!("{profile}\\AppData\\...\\ZaloData, Telegram Desktop, Viber, Signal, Skype, WhatsApp, Outlook"),
+            trs!(
+                "Tin nhắn, thư và phiên đăng nhập (chỉ cho phép dọn thư mục cache)",
+                "Messages, mail and sign-in sessions (only cache folders can be cleaned)"
+            ),
+        ),
+        (
+            "builtin-virtual-disks",
+            "**\\*.vhdx, *.vhd".to_string(),
+            trs!(
+                "Ổ ảo chứa cả hệ Linux (WSL) hoặc dữ liệu Docker",
+                "Virtual disks holding a whole Linux system (WSL) or Docker data"
             ),
         ),
         (
@@ -2021,7 +2055,7 @@ pub fn revert_rollback_entry(id: &str) -> Result<String, String> {
                 let (task_path, task_name) = entry
                     .target
                     .split_once('|')
-                    .ok_or_else(|| tr!("Định dạng đích Scheduled Task không hợp lệ", "The scheduled task target is not valid"))?;
+                    .ok_or_else(|| tr!("Đích của tác vụ hẹn giờ không hợp lệ", "The scheduled task target is not valid"))?;
                 let enable = entry.previous_value == "enabled";
                 crate::optimizer::set_task_enabled(task_path, task_name, enable)?;
                 tr!(
@@ -2497,6 +2531,11 @@ mod tests {
             r"C:\Users\Admin\..\Windows",
             r"",
             r"relative\path",
+            r"C:\Users\Admin\AppData\Local\Packages\Canonical.Ubuntu_79\LocalState\ext4.vhdx",
+            r"D:\may-ao\Win.VHD",
+            r"C:\Users\Admin\AppData\Roaming\ZaloData",
+            r"C:\Users\Admin\AppData\Roaming\ZaloData\Database\_production\1\Media.db",
+            r"C:\Users\Admin\AppData\Roaming\Telegram Desktop\tdata\key_datas",
         ];
         for p in blocked {
             assert!(
@@ -2512,6 +2551,8 @@ mod tests {
             r"D:\projects\myapp\node_modules",
             r"C:\Windows\Temp\some_temp_file.tmp",
             r"C:\Users\Admin\Desktop\old-shortcut.lnk",
+            r"C:\Users\Admin\AppData\Roaming\ZaloData\Cache\Cache_Data\f_1",
+            r"C:\Users\Admin\Documents\Zalo Received Files\phim.mp4",
         ];
         for p in allowed {
             assert!(

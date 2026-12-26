@@ -90,6 +90,25 @@ fn run_with_timeout(mut cmd: Command, label: &str, timeout: Duration) -> Result<
     })
 }
 
+/// Tệp chạy (chữ thường, đường dẫn đầy đủ) trong dòng lệnh của dịch vụ, mục khởi động, lịch chạy hay lối tắt.
+pub fn command_exe(line: &str) -> Option<String> {
+    let line = super::icons::expand(line.trim()).trim_start_matches('"').to_lowercase();
+    let end = line.find(".exe")? + 4;
+    let exe = &line[..end];
+    (exe.as_bytes().get(1..3) == Some(b":\\") && !exe.contains('"')).then(|| exe.to_string())
+}
+
+/// Dòng lệnh trỏ tới tệp chạy đã mất, thường là phần mềm gỡ rồi mà còn sót mục khởi động hay lịch chạy.
+/// Ổ đang không cắm, hoặc tệp nằm trong thư mục Windows (có thể bị chuyển hướng 32 bit) thì không kết luận.
+pub fn command_target_missing(line: &str) -> bool {
+    command_exe(line).is_some_and(|exe| {
+        let windows = super::windows_dir().to_string_lossy().to_lowercase();
+        !exe.starts_with(&windows)
+            && std::path::Path::new(&exe[..3]).exists()
+            && std::fs::metadata(&exe).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    })
+}
+
 pub fn run_powershell(script: &str) -> Result<String, String> {
     run_powershell_timeout(script, DEFAULT_TIMEOUT)
 }
@@ -224,6 +243,23 @@ fn readable_ps_error(raw: &str, code: Option<i32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_lines_point_to_their_program() {
+        assert_eq!(
+            command_exe(r#""C:\Users\A\AppData\Local\VortxEngine\Launcher.exe" --silent"#).as_deref(),
+            Some(r"c:\users\a\appdata\local\vortxengine\launcher.exe")
+        );
+        assert_eq!(command_exe(r"C:\ProgramData\My App\svc.exe -k run").as_deref(), Some(r"c:\programdata\my app\svc.exe"));
+        assert_eq!(command_exe("sc.exe start wuauserv"), None);
+        assert_eq!(command_exe(r"C:\tools\notes.txt"), None);
+
+        let here = std::env::current_exe().unwrap().to_string_lossy().to_string();
+        assert!(!command_target_missing(&format!("\"{here}\" -x")));
+        assert!(command_target_missing(&format!("\"{}\" -x", here.replace(".exe", "-da-go.exe"))));
+        assert!(!command_target_missing(r"%windir%\system32\khong-co.exe"));
+        assert!(!command_target_missing(r"AppleInc.AppleDevices_nzyj5cx40ttqa\Launcher"));
+    }
 
     #[test]
     fn test_powershell_error_is_plain_text() {

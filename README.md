@@ -32,7 +32,7 @@ Cần Windows 10 hoặc 11, bản 64-bit. Tải ở trang [Releases](https://git
 **Windows sẽ hiện cảnh báo "Windows protected your PC"** vì phần mềm chưa có chứng thư ký số. Trước khi mở, hãy so mã SHA-256 của tệp với tệp `SysSweep-<phiên bản>-SHA256.txt`:
 
 ```powershell
-Get-FileHash .\SysSweep-1.8.0-Portable.exe -Algorithm SHA256
+Get-FileHash .\SysSweep-1.9.0-Portable.exe -Algorithm SHA256
 ```
 
 Mã khớp thì bấm **More info**, rồi **Run anyway**. Mã không khớp thì đừng mở.

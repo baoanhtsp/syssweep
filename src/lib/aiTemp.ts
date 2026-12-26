@@ -17,14 +17,3 @@ export function groupByProject(items: AiTempItem[]): AiTempGroup[] {
   }
   return [...groups.values()].sort((a, b) => b.bytes - a.bytes);
 }
-
-/** Chọn hết nhóm; đã chọn hết rồi thì bỏ chọn. */
-export function toggleGroup(selected: ReadonlySet<string>, group: AiTempGroup): Set<string> {
-  const next = new Set(selected);
-  const all = group.items.every((i) => next.has(i.path));
-  for (const { path } of group.items) {
-    if (all) next.delete(path);
-    else next.add(path);
-  }
-  return next;
-}

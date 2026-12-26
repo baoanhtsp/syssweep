@@ -24,7 +24,7 @@ const SIZE: i32 = 64;
 const MAX_LOGO_BYTES: u64 = 512 * 1024;
 const MAX_REQUEST: usize = 600;
 
-fn expand(text: &str) -> String {
+pub fn expand(text: &str) -> String {
     if !text.contains('%') {
         return text.to_string();
     }

@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Lock, Plus, Trash2 } from "lucide-react";
+import { Bot, FolderGit2, Loader2, Lock, MonitorCog, Plus, Trash2 } from "lucide-react";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { IconTile } from "../components/IconTile";
 import { PageHeader } from "../components/PageHeader";
-import { useShowMore } from "../components/ShowMore";
 import {
   Busy,
   DANGER,
@@ -14,23 +14,19 @@ import {
   Note,
   Row,
   SECONDARY,
-  STRONG,
   Section,
 } from "../components/ui";
 import { useI18n } from "../i18n";
 import {
   addExclusion,
   extractErrorMessage,
-  fmtBytes,
   fmtDateTime,
   fmtNumber,
-  getCleanHistory,
   getExclusions,
   openInExplorer,
   removeExclusion,
   resetBrokenExclusions,
 } from "../lib/api";
-import { knownSource } from "../lib/cleanSources";
 import { groupRules } from "../lib/exclusionGroups";
 import { markFilesChanged, pageCache, usePageData } from "../lib/usePageData";
 import type {
@@ -53,9 +49,9 @@ interface ExclusionsPageProps {
 }
 
 const LOCKED_GROUPS = [
-  { kind: "project", title: "excl.group.project", desc: "excl.group.projectDesc" },
-  { kind: "ai", title: "excl.group.ai", desc: "excl.group.aiDesc" },
-  { kind: "system", title: "excl.group.system", desc: "excl.group.systemDesc" },
+  { kind: "project", title: "excl.group.project", desc: "excl.group.projectDesc", icon: FolderGit2, tile: "from-amber-500 to-orange-500" },
+  { kind: "ai", title: "excl.group.ai", desc: "excl.group.aiDesc", icon: Bot, tile: "from-fuchsia-500 to-pink-500" },
+  { kind: "system", title: "excl.group.system", desc: "excl.group.systemDesc", icon: MonitorCog, tile: "from-sky-500 to-blue-500" },
 ] as const;
 
 export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
@@ -67,9 +63,6 @@ export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
   // Danh sách hỏng thì không hiện bản cũ, để không ai tưởng các thư mục vẫn đang được khóa
   const exclusions = rules.error ? null : rules.data;
   const groups = exclusions && groupRules(exclusions);
-  const historyData = usePageData("history", getCleanHistory);
-  const history = historyData.data;
-  const { shown: shownEntries, more: moreEntries } = useShowMore(history?.entries ?? []);
 
   const [newPath, setNewPath] = useState("");
   const [newReason, setNewReason] = useState("");
@@ -79,11 +72,6 @@ export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
   const applyRules = (updated: ExclusionsReport) => {
     pageCache.set<ExclusionsReport>("exclusions", () => updated);
     markFilesChanged();
-  };
-
-  const refresh = () => {
-    rules.reload();
-    historyData.reload();
   };
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -156,9 +144,9 @@ export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
       <PageHeader
         title={t("excl.title")}
         subtitle={t("excl.subtitle")}
-        loading={rules.loading || historyData.loading}
+        loading={rules.loading}
         measuredAt={rules.measuredAt}
-        onRefresh={refresh}
+        onRefresh={rules.reload}
       />
 
       {rules.error && <ErrorBanner message={rules.error} onRetry={rules.reload} />}
@@ -179,27 +167,23 @@ export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
       ) : (
         <>
           <Section title={t("excl.lockedTitle")} hint={t("excl.banner")}>
-            {LOCKED_GROUPS.map(({ kind, title, desc }) => {
+            {LOCKED_GROUPS.map(({ kind, title, desc, icon, tile }) => {
               const isOpen = openGroup === kind;
-              const Chevron = isOpen ? ChevronDown : ChevronRight;
               return (
                 <div key={kind}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenGroup(isOpen ? null : kind)}
-                    className="w-full px-4 py-2 flex items-center gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 cursor-pointer"
-                  >
-                    <Chevron className={`w-4 h-4 shrink-0 ${MUTED}`} />
-                    <span className="min-w-0 flex-1">
-                      <span className={`block text-sm font-medium ${STRONG}`}>{t(title)}</span>
-                      <span className={`block text-xs ${MUTED}`}>{t(desc)}</span>
-                    </span>
-                    <span className={`inline-flex items-center gap-1.5 text-sm tabular-nums ${MUTED}`}>
-                      <Lock className="w-3.5 h-3.5" />
-                      {fmtNumber(groups[kind].length)}
-                    </span>
-                  </button>
+                  <Row
+                    icon={<IconTile icon={icon} tile={tile} />}
+                    title={t(title)}
+                    detail={t(desc)}
+                    value={
+                      <span className={`inline-flex items-center gap-1.5 font-normal ${MUTED}`}>
+                        <Lock className="w-3.5 h-3.5" />
+                        {fmtNumber(groups[kind].length)}
+                      </span>
+                    }
+                    expanded={isOpen}
+                    onExpand={() => setOpenGroup(isOpen ? null : kind)}
+                  />
                   {isOpen && (
                     <div className={`pl-7 max-h-80 overflow-y-auto border-t border-slate-100 dark:border-zinc-800 ${LINES}`}>
                       {groups[kind].length === 0 && <Empty>{t("excl.groupEmpty")}</Empty>}
@@ -256,44 +240,6 @@ export const ExclusionsPage: React.FC<ExclusionsPageProps> = ({
             ))}
           </Section>
         </>
-      )}
-
-      {historyData.error && !history ? (
-        <ErrorBanner message={historyData.error} onRetry={historyData.reload} />
-      ) : (
-        <Section
-          title={t("excl.historyTitle")}
-          hint={
-            !history
-              ? t("common.loading")
-              : history.entries.length === 0
-              ? t("excl.historyEmpty")
-              : `${t("excl.statTotalFreed")} ${fmtBytes(history.totalFreedBytesAllTime)} · ${fmtNumber(
-                  history.totalFilesDeletedAllTime
-                )} ${t("common.files", history.totalFilesDeletedAllTime)} · ${fmtNumber(history.entries.length)} ${t(
-                  "dash.allTimeRuns",
-                  history.entries.length
-                )}`
-          }
-        >
-          {shownEntries.map((entry) => {
-            const source = knownSource(entry.source);
-            return (
-              <Row
-                key={entry.id}
-                title={source ? t(`excl.src.${source}`) : entry.source}
-                tag={`${fmtNumber(entry.deletedFiles)} ${t("common.files", entry.deletedFiles)} · ${t(
-                  entry.permanent ? "excl.modePermanent" : "excl.modeTrash"
-                )}`}
-                detail={entry.summary}
-                detailTitle={entry.summary}
-                value={fmtBytes(entry.trashedBytes > 0 ? entry.trashedBytes : entry.freedBytes)}
-                date={fmtDateTime(entry.timestamp)}
-              />
-            );
-          })}
-          {moreEntries}
-        </Section>
       )}
     </div>
   );

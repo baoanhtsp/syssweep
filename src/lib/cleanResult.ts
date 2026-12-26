@@ -33,6 +33,19 @@ export function cleanOutcome(
     : { kind: "error", titleKey: "clean.resultNothing" };
 }
 
+/**
+ * Dọn rác: tệp tạm còn lại vì phần mềm khác đang mở là chuyện bình thường, không phải lỗi.
+ * Chỉ mục có lời báo lỗi mới là cảnh báo.
+ */
+export function junkOutcome(
+  res: Pick<CleanResult, "deletedFiles" | "deletedDirs" | "skippedCount" | "details">
+): { kind: ToastKind; titleKey: TranslationKey } {
+  if (res.details.some((d) => d.error)) return cleanOutcome(res);
+  return res.deletedFiles > 0 || res.deletedDirs > 0 || res.skippedCount === 0
+    ? { kind: "success", titleKey: "clean.resultTitle" }
+    : { kind: "info", titleKey: "clean.resultBusy" };
+}
+
 export function firstProblem(res: Pick<CleanResult, "details">): string | null {
   return res.details.find((d) => d.error)?.error ?? null;
 }

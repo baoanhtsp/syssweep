@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { DeleteModeSwitch } from "../components/DeleteModeSwitch";
 import { Dialog } from "../components/Dialog";
+import { CleanHistoryPanel } from "../components/CleanHistoryPanel";
 import { CleanItemIcon } from "../components/CleanItemIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
@@ -19,7 +20,6 @@ import {
   BAD,
   Busy,
   CARD,
-  CHECKBOX,
   DANGER,
   Empty,
   FIELD,
@@ -32,7 +32,9 @@ import {
   SECONDARY,
   STRONG,
   Section,
+  SelectAll,
   Switch,
+  Tabs,
   WARN,
 } from "../components/ui";
 import { useI18n } from "../i18n";
@@ -44,6 +46,7 @@ import {
   fmtDateTime,
   fmtMs,
   fmtNumber,
+  getCleanHistory,
   openInExplorer,
   previewCleanItem,
   runDismCleanup,
@@ -56,18 +59,21 @@ import type {
   CleanItem,
   CleanPreviewResult,
   CleanResult,
+  CleanTab,
   ConfirmOptions,
   DismCleanupResult,
   QuickCleanReport,
   ToastAction,
   ToastKind,
 } from "../types/api";
-import { cleanOutcome, cleanSummary } from "../lib/cleanResult";
+import { cleanSummary, junkOutcome } from "../lib/cleanResult";
 import { commonText } from "../lib/commonText";
 import { defaultSelection, groupIds, RECYCLE_BIN_ID } from "../lib/cleanSelection";
 import { markFilesChanged, pageCache, usePageData, useRemembered } from "../lib/usePageData";
 
 interface QuickCleanPageProps {
+  tab: CleanTab;
+  onTabChange: (tab: CleanTab) => void;
   isAdmin: boolean;
   onRequestElevate: () => void;
   onConfirm: (opts: ConfirmOptions) => void;
@@ -86,6 +92,8 @@ const DAY_OPTIONS = [1, 2, 3, 7, 14, 30];
 const AGE_OPTIONS = [24, 48, 12, 0] as const;
 
 export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
+  tab,
+  onTabChange,
   isAdmin,
   onRequestElevate,
   onConfirm,
@@ -94,7 +102,8 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   const { t } = useI18n();
   const [tempMinAgeHours, setTempMinAgeHours] = useRemembered("clean.minAge", 24);
   const scanKey = `clean.${tempMinAgeHours}`;
-  const scan = usePageData(scanKey, () => scanQuickClean(tempMinAgeHours));
+  const scan = usePageData(scanKey, () => scanQuickClean(tempMinAgeHours), tab === "clean");
+  const history = usePageData("history", getCleanHistory, tab === "history");
   const { loading, error, reload } = scan;
   // Đổi độ tuổi tệp thì tạm hiện số cũ, nút dọn khóa tới khi có số mới
   const [lastReport, setLastReport] = useState<QuickCleanReport | null>(scan.data);
@@ -170,13 +179,6 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   /** Mục đang trống chỉ ghi tên ở cuối nhóm; chưa có quyền Admin thì số 0 có thể là chưa đọc được. */
   const hasContent = (item: CleanItem) => item.sizeBytes > 0 || (item.requiresAdmin && !isAdmin);
 
-  const toggleCategory = (ids: string[]) => {
-    const next = new Set(selectedIds);
-    const allSelected = ids.every((id) => next.has(id));
-    ids.forEach((id) => (allSelected ? next.delete(id) : next.add(id)));
-    setPickedIds(next);
-  };
-
   const handlePreviewItem = async (item: CleanItem) => {
     setPreviewOpen(true);
     setPreviewLoading(true);
@@ -208,6 +210,19 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
     }
   };
 
+  /** Nói rõ còn lại những gì và vì sao, để không ai tưởng là lỗi. */
+  const resultText = (res: CleanResult) => {
+    const kept = res.details.filter((d) => d.skipped > 0 && !d.error).map((d) => `${d.name} ${fmtNumber(d.skipped)}`);
+    return [
+      cleanSummary(res, t, fmtBytes, fmtNumber),
+      kept.length > 0 &&
+        `${t("care.skipped", res.skippedCount).replace("{n}", fmtNumber(res.skippedCount))}: ${kept.join(", ")}`,
+      `${t("clean.duration")} ${fmtMs(res.durationMs)}`,
+    ]
+      .filter(Boolean)
+      .join(". ");
+  };
+
   const confirmClean = (items: CleanItem[], deleteForever: boolean) => {
     if (items.length === 0) return;
     const emptiesBin = items.some((i) => i.id === RECYCLE_BIN_ID);
@@ -231,8 +246,8 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
           const result = await runQuickClean(items.map((i) => i.id), deleteForever, tempMinAgeHours);
           setCleanResult(result);
           setPickedIds(null);
-          const outcome = cleanOutcome(result);
-          onToast(outcome.kind, t(outcome.titleKey), cleanSummary(result, t, fmtBytes, fmtNumber));
+          const outcome = junkOutcome(result);
+          onToast(outcome.kind, t(outcome.titleKey), resultText(result));
         } catch (err) {
           onToast("error", t("clean.cleanNow"), extractErrorMessage(err));
         } finally {
@@ -243,7 +258,7 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
   };
 
   const recycleBin = allItems.find((i) => i.id === RECYCLE_BIN_ID);
-  const outcome = cleanResult ? cleanOutcome(cleanResult) : null;
+  const outcome = cleanResult ? junkOutcome(cleanResult) : null;
 
   const handleRunDism = () => {
     onConfirm({
@@ -320,7 +335,6 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
     const items = cat.items.filter(hasContent);
     const empty = cat.items.filter((i) => !hasContent(i));
     const ids = groupIds(cat).filter((id) => items.some((i) => i.id === id));
-    const picked = ids.filter((id) => selectedIds.has(id)).length;
     const shared = commonText(cat.items.map((i) => i.warningNote));
     return (
       <Section
@@ -329,15 +343,11 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
         hint={shared}
         lead={
           ids.length > 0 && (
-            <input
-              type="checkbox"
-              checked={picked === ids.length}
-              ref={(el) => {
-                if (el) el.indeterminate = picked > 0 && picked < ids.length;
-              }}
-              onChange={() => toggleCategory(ids)}
-              aria-label={`${t("clean.selectGroup")} ${categoryTitle(cat)}`}
-              className={CHECKBOX}
+            <SelectAll
+              ids={ids}
+              selected={selectedIds}
+              onChange={setPickedIds}
+              label={`${t("clean.selectGroup")} ${categoryTitle(cat)}`}
             />
           )
         }
@@ -354,14 +364,15 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
               key={item.id}
               icon={<CleanItemIcon item={item} />}
               title={item.name}
-              tag={item.requiresAdmin && !isAdmin && !note ? t("common.adminRequired") : undefined}
+              tag={item.requiresAdmin && !isAdmin ? t("common.adminRequired") : undefined}
               warn={note && (item.id === RECYCLE_BIN_ID ? <span className={BAD}>{note}</span> : note)}
               detail={item.description}
               detailTitle={[note, item.description, ...item.paths].filter(Boolean).join("\n")}
               checked={selectedIds.has(item.id)}
               onToggle={() => toggleItem(item.id)}
-              value={fmtBytes(item.sizeBytes)}
-              date={`${fmtNumber(item.fileCount)} ${t("common.files", item.fileCount)}`}
+              // Số 0 ở mục cần quyền Admin là chưa đọc được, không phải đang trống
+              value={item.sizeBytes > 0 ? fmtBytes(item.sizeBytes) : "—"}
+              date={item.sizeBytes > 0 && `${fmtNumber(item.fileCount)} ${t("common.files", item.fileCount)}`}
             >
               <IconButton label={t("clean.previewBtn")} onClick={() => void handlePreviewItem(item)}>
                 <Eye className="w-4 h-4" />
@@ -378,15 +389,40 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
     );
   };
 
-  return (
-    <div className="space-y-4">
+  const emptyCategories = report?.categories.filter((c) => !c.items.some(hasContent)) ?? [];
+  const active = tab === "clean" ? scan : history;
+  const header = (
+    <>
       <PageHeader
         title={t("clean.title")}
         subtitle={t("clean.subtitle")}
-        loading={loading}
-        measuredAt={scan.measuredAt}
-        onRefresh={reload}
+        loading={active.loading}
+        measuredAt={active.measuredAt}
+        onRefresh={active.reload}
       />
+      <Tabs<CleanTab>
+        active={tab}
+        onChange={onTabChange}
+        tabs={[
+          { id: "clean", label: t("clean.tabClean") },
+          { id: "history", label: t("excl.historyTitle") },
+        ]}
+      />
+    </>
+  );
+
+  if (tab === "history") {
+    return (
+      <div className="space-y-4">
+        {header}
+        <CleanHistoryPanel data={history} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {header}
 
       {error && (
         <ErrorBanner
@@ -407,7 +443,8 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
             <p className={`text-sm tabular-nums ${MUTED}`}>
               {t("clean.ofTotal")
                 .replace("{size}", fmtBytes(report.totalBytes))
-                .replace("{n}", fmtNumber(report.totalFiles))}
+                // Tệp 0 byte nằm ở mục ghi "đang trống", đếm vào thì lệch với các hàng bên dưới
+                .replace("{n}", fmtNumber(allItems.reduce((sum, i) => sum + (i.sizeBytes > 0 ? i.fileCount : 0), 0)))}
             </p>
           )}
         </div>
@@ -440,7 +477,7 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
       {cleanResult && outcome && (
         <Section
           title={<span className={outcome.kind === "error" ? BAD : outcome.kind === "warning" ? WARN : ""}>{t(outcome.titleKey)}</span>}
-          hint={`${cleanSummary(cleanResult, t, fmtBytes, fmtNumber)}. ${t("clean.skipped")} ${fmtNumber(cleanResult.skippedCount)}. ${t("clean.duration")} ${fmtMs(cleanResult.durationMs)}.`}
+          hint={`${resultText(cleanResult)}.`}
           actions={
             <IconButton label={t("common.close")} onClick={() => setCleanResult(null)}>
               <X className="w-4 h-4" />
@@ -468,7 +505,12 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
         </Section>
       )}
 
-      {loading && !report ? <Busy label={t("common.scanning")} /> : report?.categories.map(renderCategory)}
+      {loading && !report ? <Busy label={t("common.scanning")} /> : report?.categories.filter((c) => c.items.some(hasContent)).map(renderCategory)}
+      {emptyCategories.length > 0 && (
+        <p className={`${CARD} px-4 py-3 text-sm ${MUTED}`}>
+          {t("clean.emptyGroups")}: {emptyCategories.map(categoryTitle).join(", ")}
+        </p>
+      )}
 
       <Section
         title={t("clean.autoTitle")}

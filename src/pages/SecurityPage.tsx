@@ -1,13 +1,15 @@
 import React, { useState } from "react";
-import { Check, Download, Loader2, ShieldAlert, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { Check, Download, HardDrive, Loader2, ShieldAlert, ShieldCheck, ShieldOff, X } from "lucide-react";
 import { AppIcon } from "../components/AppIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { IconTile } from "../components/IconTile";
 import { PageHeader } from "../components/PageHeader";
 import {
   BAD,
   Bar,
   Busy,
   CARD,
+  Fold,
   LINES,
   MUTED,
   Row,
@@ -33,6 +35,7 @@ import { openReviews, processNote } from "../lib/processReview";
 import { shieldTone, type StatusTone } from "../lib/protection";
 import { pageCache, usePageData } from "../lib/usePageData";
 import type {
+  HostsEntry,
   ProcessSecurityEntry,
   SecurityReport,
   ToastAction,
@@ -189,6 +192,7 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
         return (
           <Row
             key={`${disk.friendlyName}-${idx}`}
+            icon={<IconTile icon={HardDrive} tile={sick ? "from-rose-500 to-red-500" : "from-violet-500 to-purple-500"} />}
             title={disk.friendlyName}
             tag={`${disk.mediaType} · ${disk.busType} · ${fmtBytes(disk.sizeBytes)}`}
             warn={
@@ -313,6 +317,23 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
     >
       {!processesUnread && list.length > 0 && <List>{list.map(row)}</List>}
     </Section>
+  );
+
+  const outsideHosts = report?.hostsCustomEntries.filter((h) => !h.isLocalSafe) ?? [];
+  const localHosts = report?.hostsCustomEntries.filter((h) => h.isLocalSafe) ?? [];
+  const hostRow = (h: HostsEntry, idx: number) => (
+    <div
+      key={`${h.ip}-${h.host}-${idx}`}
+      className="px-4 py-1.5 flex items-center justify-between gap-3 text-xs"
+    >
+      <span className={`min-w-0 truncate ${STRONG}`} title={h.comment || undefined}>
+        {h.ip} {h.host}
+        {h.comment && <span className={MUTED}> # {h.comment}</span>}
+      </span>
+      {!h.isLocalSafe && (
+        <span className={`shrink-0 font-semibold ${WARN}`}>{t("sec.hostsExternal")}</span>
+      )}
+    </div>
   );
 
   const toReview = openReviews(report?.unsignedProcesses ?? []);
@@ -478,22 +499,14 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
                 }
               >
                 {!report.unchecked.includes("hosts") && report.hostsCustomEntries.length > 0 && (
-                  <List>
-                    {report.hostsCustomEntries.map((h, idx) => (
-                      <div
-                        key={`${h.ip}-${h.host}-${idx}`}
-                        className="px-4 py-1.5 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <span className={`min-w-0 truncate ${STRONG}`} title={h.comment || undefined}>
-                          {h.ip} {h.host}
-                          {h.comment && <span className={MUTED}> # {h.comment}</span>}
-                        </span>
-                        {!h.isLocalSafe && (
-                          <span className={`shrink-0 font-semibold ${WARN}`}>{t("sec.hostsExternal")}</span>
-                        )}
-                      </div>
-                    ))}
-                  </List>
+                  <>
+                    {outsideHosts.length > 0 && <List>{outsideHosts.map(hostRow)}</List>}
+                    {localHosts.length > 0 && (
+                      <Fold title={`${t("sec.hostsLocal")} (${fmtNumber(localHosts.length)})`} note={t("sec.hostsLocalNote")}>
+                        <List>{localHosts.map(hostRow)}</List>
+                      </Fold>
+                    )}
+                  </>
                 )}
               </Section>
 

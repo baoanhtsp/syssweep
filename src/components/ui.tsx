@@ -1,8 +1,9 @@
-import React, { useContext } from "react";
-import { AlertTriangle, ExternalLink, Loader2, Lock, Search } from "lucide-react";
+import React, { useContext, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Loader2, Lock, Search } from "lucide-react";
 import { useI18n } from "../i18n";
 import { PAGE_THEME, PageContext } from "../lib/pageTheme";
 import { IconTile } from "./IconTile";
+import { toggleAll } from "../lib/selection";
 
 /*
  * Kiểu chung của mọi trang. Màu của chữ chỉ dùng khi cần người dùng để ý:
@@ -66,6 +67,80 @@ export const Section: React.FC<SectionProps> = ({ title, hint, lead, actions, ch
   );
 };
 
+/** Tiêu đề nhỏ chia nhóm trong một thẻ. Điều cả nhóm cùng mang thì nói ở đây, không lặp ở từng hàng. */
+export const SubHead: React.FC<{
+  title: React.ReactNode;
+  note?: React.ReactNode;
+  value?: React.ReactNode;
+  /** Ô chọn cả nhóm */
+  lead?: React.ReactNode;
+}> = ({ title, note, value, lead }) => (
+  <div className="px-4 pt-3.5 pb-2 flex items-center gap-3 bg-slate-50/70 dark:bg-zinc-800/30">
+    {lead}
+    <h3 className="min-w-0 flex-1 text-[13px]">
+      <span className={`font-semibold ${STRONG}`}>{title}</span>
+      {note && <span className={MUTED}> · {note}</span>}
+    </h3>
+    {value && <span className={`shrink-0 text-[13px] font-semibold tabular-nums ${STRONG}`}>{value}</span>}
+  </div>
+);
+
+/** Ô chọn hoặc bỏ chọn cả nhóm. `text` cho danh sách không có tiêu đề nhóm đứng cạnh. */
+export const SelectAll: React.FC<{
+  ids: string[];
+  selected: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
+  label: string;
+  text?: string;
+}> = ({ ids, selected, onChange, label, text }) => {
+  const picked = ids.filter((id) => selected.has(id)).length;
+  return (
+    <label title={label} className={`shrink-0 flex items-center gap-3 cursor-pointer text-[13px] font-semibold ${STRONG}`}>
+      <input
+        type="checkbox"
+        aria-label={label}
+        disabled={ids.length === 0}
+        checked={ids.length > 0 && picked === ids.length}
+        ref={(el) => {
+          if (el) el.indeterminate = picked > 0 && picked < ids.length;
+        }}
+        onChange={() => onChange(toggleAll(selected, ids))}
+        className={CHECKBOX}
+      />
+      {text}
+    </label>
+  );
+};
+
+/** Nhóm ít khi cần xem, đóng sẵn. */
+export const Fold: React.FC<{
+  title: React.ReactNode;
+  note?: React.ReactNode;
+  value?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ title, note, value, children }) => {
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="w-full px-4 py-3 flex items-center gap-2 text-left text-[13px] bg-slate-50/70 dark:bg-zinc-800/30 hover:bg-slate-100/70 dark:hover:bg-zinc-800/60 cursor-pointer"
+      >
+        <Chevron className={`w-4 h-4 shrink-0 ${MUTED}`} />
+        <span className="min-w-0 flex-1">
+          <span className={`font-semibold ${STRONG}`}>{title}</span>
+          {note && <span className={MUTED}> · {note}</span>}
+        </span>
+        {value && <span className={`shrink-0 font-semibold tabular-nums ${STRONG}`}>{value}</span>}
+      </button>
+      {open && <div className={`border-t border-slate-100 dark:border-zinc-800 ${LINES}`}>{children}</div>}
+    </div>
+  );
+};
+
 interface RowProps {
   title: React.ReactNode;
   titleHint?: string;
@@ -89,15 +164,22 @@ interface RowProps {
   onOpen?: () => void;
   /** Nút đứng sau cùng, sau nút mở thư mục. */
   trailing?: React.ReactNode;
+  /** Hàng gộp nhiều mục: bấm vào hàng để mở hay đóng. */
+  expanded?: boolean;
+  onExpand?: () => void;
   children?: React.ReactNode;
 }
 
 export const Row: React.FC<RowProps> = (p) => {
   const { t } = useI18n();
-  const Main = p.onToggle ? "label" : "div";
+  const Main = p.onToggle ? "label" : p.onExpand ? "button" : "div";
+  const Chevron = p.expanded ? ChevronDown : ChevronRight;
   return (
     <div className="lazy-row px-4 py-2 flex items-center gap-4 hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
-      <Main className={`flex items-center gap-3 min-w-0 flex-1 ${p.onToggle ? "cursor-pointer" : ""}`}>
+      <Main
+        {...(Main === "button" && { type: "button" as const, onClick: p.onExpand, "aria-expanded": p.expanded })}
+        className={`flex items-center gap-3 min-w-0 flex-1 text-left ${Main === "div" ? "" : "cursor-pointer"}`}
+      >
         {p.locked ? (
           <Lock className="w-4 h-4 shrink-0 text-slate-400 dark:text-zinc-500" aria-label={t("ai.locked")} />
         ) : (
@@ -142,6 +224,7 @@ export const Row: React.FC<RowProps> = (p) => {
         </IconButton>
       )}
       {p.trailing}
+      {p.onExpand && <Chevron onClick={p.onExpand} className={`w-4 h-4 shrink-0 cursor-pointer ${MUTED}`} aria-hidden="true" />}
     </div>
   );
 };
