@@ -447,6 +447,22 @@ fn read_memory_gb() -> (f64, f64, f64) {
     (0.0, 0.0, 0.0)
 }
 
+/// Số đo cho biểu đồ chạy trực tiếp.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveLoad {
+    pub cpu_percent: f64,
+    pub ram_total_gb: f64,
+    pub ram_used_gb: f64,
+}
+
+pub fn live_load() -> Result<LiveLoad, String> {
+    let (ram_total_gb, ram_used_gb, _) = read_memory_gb();
+    let cpu_percent = crate::optimizer::cpu::percent_since_last()
+        .ok_or(trs!("Windows không trả thời gian CPU", "Windows did not return CPU times"))?;
+    Ok(LiveLoad { cpu_percent, ram_total_gb, ram_used_gb })
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PsOverviewInfo {

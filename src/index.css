@@ -4,11 +4,26 @@
 @layer base {
   :root {
     color-scheme: light;
+    /* Màu biểu đồ: đã kiểm cho người mù màu, theo đúng thứ tự này */
+    --viz-1: #257de0;
+    --viz-2: #f47230;
+    --viz-3: #00b894;
+    --viz-4: #f2a600;
+    --viz-5: #ee7fac;
+    --viz-7: #6a4ce2;
+    --viz-free: #e2e8f0;
     font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   }
 
   .dark {
     color-scheme: dark;
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-4: #d28e05;
+    --viz-5: #e24d8b;
+    --viz-7: #9887ef;
+    --viz-free: #3f3f46;
   }
 
   html,
@@ -78,4 +93,12 @@
 .lazy-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 53px;
+}
+
+/* Nội dung trang hiện dần khi chuyển trang */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }

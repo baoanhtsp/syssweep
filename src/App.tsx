@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { RollbackModal } from "./components/RollbackModal";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ToastStack } from "./components/Toast";
+import { WindowBar } from "./components/WindowBar";
 import { useI18n } from "./i18n";
 import { extractErrorMessage, getAccountMismatch, relaunchAsAdmin } from "./lib/api";
+import { PAGE_THEME, PageContext } from "./lib/pageTheme";
 import { addToast, toastLifetimeMs } from "./lib/toastQueue";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { AiDataPage } from "./pages/AiDataPage";
@@ -33,6 +36,7 @@ export const App: React.FC = () => {
   const [isAdmin, setIsAdmin] = useState(false);
   const [confirmOptions, setConfirmOptions] = useState<ConfirmOptions | null>(null);
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [otherAccount, setOtherAccount] = useState<AccountMismatch | null>(null);
@@ -95,9 +99,12 @@ export const App: React.FC = () => {
         isAdmin={isAdmin}
         onRequestElevate={requestElevate}
         onOpenRollback={() => setRollbackOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main ref={mainRef} className="flex-1 min-w-0 h-full overflow-y-auto">
+      <div className="flex-1 min-w-0 h-full flex flex-col">
+      <WindowBar className={`shrink-0 ${PAGE_THEME[page].bar}`} />
+      <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto">
         {otherAccount && (
           <div
             role="alert"
@@ -108,7 +115,10 @@ export const App: React.FC = () => {
               .replace("{caller}", otherAccount.calledBy)}
           </div>
         )}
-        <div className="max-w-[1600px] mx-auto px-6 py-5">
+        {/* Vệt màu của trang, cuộn theo nội dung */}
+        <div className={`bg-linear-to-b ${PAGE_THEME[page].glow} to-transparent bg-[length:100%_16rem] bg-no-repeat`}>
+        <div className="max-w-[1600px] mx-auto px-6 pt-1 pb-6 motion-safe:animate-[page-in_180ms_ease-out]" key={page}>
+          <PageContext value={page}>
           <PageErrorBoundary key={page}>
           {page === "dashboard" && (
             <DashboardPage
@@ -164,8 +174,11 @@ export const App: React.FC = () => {
             />
           )}
           </PageErrorBoundary>
+          </PageContext>
+        </div>
         </div>
       </main>
+      </div>
 
       <ConfirmModal
         options={confirmOptions}
@@ -177,6 +190,8 @@ export const App: React.FC = () => {
         onClose={() => setRollbackOpen(false)}
         onToast={pushToast}
       />
+
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onToast={pushToast} />}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>

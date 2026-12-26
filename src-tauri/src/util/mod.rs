@@ -1,3 +1,4 @@
+pub mod icons;
 pub mod lang;
 mod process;
 pub mod safe_delete;
@@ -440,6 +441,24 @@ pub fn open_in_explorer(path: String) -> Result<(), String> {
     cmd.spawn()
         .map_err(|e| tr!("Không mở được File Explorer: {e}", "Could not open File Explorer: {e}"))?;
     Ok(())
+}
+
+const PROJECT_URL: &str = "https://github.com/baoanhtsp/syssweep";
+
+/// Mở trang của SysSweep trong trình duyệt. Chỉ nhận tên trang, không nhận địa chỉ từ giao diện.
+pub fn open_project_page(page: &str) -> Result<(), String> {
+    let url = match page {
+        "home" => PROJECT_URL.to_string(),
+        "releases" => format!("{PROJECT_URL}/releases/latest"),
+        "issues" => format!("{PROJECT_URL}/issues"),
+        other => return Err(tr!("Không có trang '{other}'", "Unknown page '{other}'")),
+    };
+    // Qua Explorer thì trình duyệt mở bằng quyền thường, kể cả khi SysSweep đang có quyền Admin.
+    Command::new(windows_dir().join("explorer.exe"))
+        .arg(url)
+        .spawn()
+        .map(drop)
+        .map_err(|e| tr!("Không mở được trình duyệt: {e}", "Could not open the browser: {e}"))
 }
 
 /// PowerShell coi cả dấu nháy cong (U+2018..U+201B) là dấu đóng chuỗi như `'`,
@@ -1615,9 +1634,10 @@ fn render_health_report_html(
             if s.proxy_enabled { html_escape(&s.proxy_server) } else { tr!("Không bật", "Off") },
         ));
         sec_html.push_str(&tr!(
-            "<p>Tiến trình chưa ký số: <strong>{}</strong> | Đường dẫn bất thường: <strong>{}</strong> | Mục Hosts tùy chỉnh: <strong>{}</strong> | Mối đe dọa gần đây: <strong>{}</strong></p>",
-            "<p>Unsigned processes: <strong>{}</strong> | Unusual paths: <strong>{}</strong> | Custom hosts entries: <strong>{}</strong> | Recent threats: <strong>{}</strong></p>",
+            "<p>Tiến trình chưa ký số: <strong>{}</strong> (cần xem lại: <strong>{}</strong>) | Đường dẫn bất thường: <strong>{}</strong> | Mục Hosts tùy chỉnh: <strong>{}</strong> | Mối đe dọa gần đây: <strong>{}</strong></p>",
+            "<p>Unsigned processes: <strong>{}</strong> (to review: <strong>{}</strong>) | Unusual paths: <strong>{}</strong> | Custom hosts entries: <strong>{}</strong> | Recent threats: <strong>{}</strong></p>",
             s.unsigned_processes.len(),
+            s.unsigned_processes.iter().filter(|p| p.needs_review && !p.is_trusted).count(),
             s.unusual_path_processes.len(),
             s.hosts_custom_entries.len(),
             s.recent_threats.len(),

@@ -1,7 +1,9 @@
-import React from "react";
+import React, { useContext, useEffect } from "react";
 import { RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtTime } from "../lib/api";
+import { PAGE_THEME, PageContext } from "../lib/pageTheme";
+import { IconTile } from "./IconTile";
 
 interface PageHeaderProps {
   title: string;
@@ -22,13 +24,28 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   children,
 }) => {
   const { t } = useI18n();
+  const theme = PAGE_THEME[useContext(PageContext)];
+
+  useEffect(() => {
+    if (!onRefresh || loading) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Đang mở hộp thoại thì phím F5 không đo lại trang phía sau
+      if (e.key === "F5" && !document.querySelector("dialog[open]")) onRefresh();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onRefresh, loading]);
+
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
+    <div className="flex items-center justify-between gap-4">
+      <div className="min-w-0 flex items-center gap-3.5">
+        <IconTile icon={theme.icon} tile={theme.tile} size="lg" />
+        <div className="min-w-0">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
           {title}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600 dark:text-zinc-400">{subtitle}</p>
+        </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {children}
@@ -36,6 +53,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           <button
             type="button"
             onClick={onRefresh}
+            title="F5"
             disabled={loading}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300 shadow-xs transition-all cursor-pointer disabled:cursor-default"
           >

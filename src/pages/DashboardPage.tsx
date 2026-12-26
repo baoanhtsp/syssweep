@@ -7,16 +7,31 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileClock,
   FileJson,
+  HeartPulse,
   Info,
+  ListChecks,
   Loader2,
+  LogIn,
   RefreshCw,
+  ShieldCheck,
+  TriangleAlert,
   X,
+  Zap,
+  type LucideIcon,
 } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
+import { CareDialog } from "../components/CareDialog";
+import { DiskDonut } from "../components/dashboard/DiskDonut";
+import { FreedByMonth } from "../components/dashboard/FreedByMonth";
+import { LiveCharts } from "../components/dashboard/LiveCharts";
+import { ScoreRing } from "../components/dashboard/ScoreRing";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { IconTile } from "../components/IconTile";
 import { PageHeader } from "../components/PageHeader";
 import { ReclaimCard } from "../components/ReclaimCard";
-import { BAD, Bar, CARD, IconButton, LINK, MUTED, Note, PRIMARY, SECONDARY, STRONG, Section, WARN } from "../components/ui";
+import { BAD, CARD, IconButton, LINK, MUTED, Note, PRIMARY, SECONDARY, STRONG, Section, WARN } from "../components/ui";
 import { WorkBadge } from "../components/WorkBadge";
 import { useI18n } from "../i18n";
 import {
@@ -62,35 +77,34 @@ interface DashboardPageProps {
   ) => void;
 }
 
-const usageColor = (pct: number, warn: number, danger: number) =>
-  pct > danger ? "bg-rose-500" : pct > warn ? "bg-amber-500" : "bg-sky-500";
-
 /** Tình trạng bình thường thì để màu chữ thường, chỉ tô khi cần để ý. */
 const TONE_CLASS: Record<StatusTone, string> = { good: STRONG, bad: BAD, neutral: MUTED };
 
 const Metric: React.FC<{
+  icon: LucideIcon;
+  tile: string;
   label: string;
   value: React.ReactNode;
   tone?: string;
   note: React.ReactNode;
-  bar?: { percent: number; color: string };
   onClick: () => void;
-}> = ({ label, value, tone = STRONG, note, bar, onClick }) => (
+}> = ({ icon, tile, label, value, tone = STRONG, note, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    className="px-4 py-3 min-w-0 flex flex-col text-left bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800/60 cursor-pointer"
+    className="w-full px-5 py-2.5 flex items-center gap-3.5 text-left hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 cursor-pointer"
   >
-    <span className={`block text-xs truncate ${MUTED}`}>{label}</span>
-    <span className={`block w-full mt-0.5 text-base font-semibold tabular-nums truncate ${tone}`}>{value}</span>
-    {bar && (
-      <span className="block w-full my-1">
-        <Bar {...bar} />
-      </span>
-    )}
-    <span className={`block w-full text-xs truncate tabular-nums ${MUTED}`}>{note}</span>
+    <IconTile icon={icon} tile={tile} size="sm" />
+    <span className="min-w-0 flex-1">
+      <span className={`block text-sm font-medium truncate ${STRONG}`}>{label}</span>
+      <span className={`block text-xs truncate tabular-nums ${MUTED}`}>{note}</span>
+    </span>
+    <span className={`max-w-[45%] text-sm font-semibold tabular-nums truncate ${tone}`}>{value}</span>
+    <ChevronRight className={`w-4 h-4 shrink-0 ${MUTED}`} />
   </button>
 );
+
+const GB = 1024 ** 3;
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   onNavigate,
@@ -112,6 +126,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [exportingFormat, setExportingFormat] = useState<"html" | "json" | null>(null);
   const [movingAlert, setMovingAlert] = useState<string | null>(null);
   const [showIgnored, setShowIgnored] = useState(false);
+  const [caring, setCaring] = useState(false);
 
   useEffect(() => {
     if (data) onAdminDetected(data.isAdmin);
@@ -188,31 +203,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const score = Math.round(data?.healthScore ?? 0);
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius;
-  const strokeOffset = circumference * (1 - score / 100);
-
   const scoreTone =
     score >= 85
-      ? { stroke: "#10b981", text: "text-emerald-700 dark:text-emerald-400", label: t("dash.health.great") }
+      ? { color: "#10b981", label: t("dash.health.great") }
       : score >= 70
-      ? { stroke: "#0ea5e9", text: "text-sky-700 dark:text-sky-400", label: t("dash.health.good") }
+      ? { color: "#0ea5e9", label: t("dash.health.good") }
       : score >= 50
-      ? { stroke: "#f59e0b", text: "text-amber-700 dark:text-amber-400", label: t("dash.health.fair") }
-      : { stroke: "#f43f5e", text: "text-rose-700 dark:text-rose-400", label: t("dash.health.poor") };
-
-  const ramPct =
-    data && data.ramTotalGb > 0
-      ? Math.min(100, Math.round((data.ramUsedGb / data.ramTotalGb) * 100))
-      : 0;
-
-  const driveUsedGb = data
-    ? Math.max(0, data.systemDriveTotalGb - data.systemDriveFreeGb)
-    : 0;
-  const drivePct =
-    data && data.systemDriveTotalGb > 0
-      ? Math.min(100, Math.round((driveUsedGb / data.systemDriveTotalGb) * 100))
-      : 0;
+      ? { color: "#f59e0b", label: t("dash.health.fair") }
+      : { color: "#f43f5e", label: t("dash.health.poor") };
 
   const welcome = data?.lastWelcomeSeconds ?? null;
   const ALERT_ICON = {
@@ -276,7 +274,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {loading && !data ? (
         <div className="space-y-4 animate-pulse">
-          <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-zinc-800/70" />
+          <div className="h-56 rounded-2xl bg-slate-200/70 dark:bg-zinc-800/70" />
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-24 rounded-2xl bg-slate-200/70 dark:bg-zinc-800/70" />
@@ -285,31 +283,48 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       ) : data ? (
         <>
-          <div className="grid xl:grid-cols-2 gap-4 items-stretch">
-            <ReclaimCard history={cleanHistory} onNavigate={onNavigate} />
+          <section className={`${CARD} p-6 flex flex-wrap items-center gap-x-8 gap-y-6`}>
+            <ScoreRing score={score} color={scoreTone.color} label={t("dash.healthScore")} />
+            <div className="min-w-0 flex-1 basis-72">
+              <p className={`text-sm ${MUTED}`}>{t("dash.healthScore")}</p>
+              <h2 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">{scoreTone.label}</h2>
+              <p className={`mt-1 text-sm ${MUTED}`}>{t("care.pitch")}</p>
+              <button
+                type="button"
+                onClick={() => setCaring(true)}
+                className="mt-4 inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl text-base font-semibold text-white bg-linear-to-r from-emerald-700 to-sky-700 hover:from-emerald-800 hover:to-sky-800 shadow-md shadow-emerald-700/20 transition-colors cursor-pointer"
+              >
+                <HeartPulse className="w-5 h-5" />
+                {t("care.title")}
+              </button>
+            </div>
+            <div className="w-full lg:w-72 xl:w-80">
+              <FreedByMonth history={cleanHistory} onOpen={() => onNavigate("exclusions")} />
+            </div>
+          </section>
 
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+            <LiveCharts
+              cpuNote={`${data.cpuCores} / ${data.cpuThreads} ${t("dash.coresThreads")}`}
+              onOpen={() => onNavigate("optimize", "processes")}
+            />
+            <DiskDonut
+              totalBytes={data.systemDriveTotalGb * GB}
+              freeBytes={data.systemDriveFreeGb * GB}
+              onOpen={() => onNavigate("disk")}
+            />
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-4 items-start">
+            <ReclaimCard onNavigate={onNavigate} />
+
+            <div className="space-y-4 min-w-0">
             <section className={CARD}>
               <div className="p-5 flex items-center gap-4 border-b border-slate-100 dark:border-zinc-800">
-                <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                  <svg className="absolute inset-0 -rotate-90" viewBox="0 0 132 132" aria-hidden="true">
-                    <circle cx="66" cy="66" r={radius} fill="none" strokeWidth="12" className="stroke-slate-100 dark:stroke-zinc-800" />
-                    <circle
-                      cx="66"
-                      cy="66"
-                      r={radius}
-                      fill="none"
-                      stroke={scoreTone.stroke}
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={strokeOffset}
-                    />
-                  </svg>
-                  <span className={`text-xl font-bold tabular-nums ${STRONG}`}>{score}</span>
-                </div>
+                <IconTile icon={ListChecks} tile="from-amber-500 to-orange-500" />
                 <div className="min-w-0 flex-1">
                   <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-50">
-                    {t("dash.healthScore")}: {scoreTone.label}
+                    {t("dash.todo")}
                   </h2>
                   <p className={`text-sm ${MUTED}`}>{score < 100 ? t("dash.scoreHint") : t("dash.scoreFull")}</p>
                 </div>
@@ -391,37 +406,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   ))}
               </div>
             </section>
-          </div>
 
-          <div className={`${CARD} grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8 gap-px !bg-slate-100 dark:!bg-zinc-800`}>
+            <Section title={t("dash.state")}>
             <Metric
-              label={t("dash.systemDrive")}
-              value={`${fmtDecimal(data.systemDriveFreeGb, 1)} GB`}
-              bar={{ percent: drivePct, color: usageColor(drivePct, 80, 90) }}
-              note={`${t("dash.free").toLowerCase()} / ${fmtDecimal(data.systemDriveTotalGb, 0)} GB`}
-              onClick={() => onNavigate("disk")}
-            />
-            <Metric
-              label={t("dash.ramUsage")}
-              value={`${fmtDecimal(data.ramFreeGb, 1)} GB`}
-              bar={{ percent: ramPct, color: usageColor(ramPct, 70, 85) }}
-              note={`${t("dash.free").toLowerCase()} / ${fmtDecimal(data.ramTotalGb, 0)} GB`}
-              onClick={() => onNavigate("optimize", "processes")}
-            />
-            <Metric
-              label={t("dash.cpu")}
-              value={`${Math.round(data.cpuLoadPercent)}%`}
-              bar={{ percent: data.cpuLoadPercent, color: "bg-sky-500" }}
-              note={`${data.cpuCores} / ${data.cpuThreads} ${t("dash.coresThreads")}`}
-              onClick={() => onNavigate("optimize", "processes")}
-            />
-            <Metric
+              icon={FileClock}
+              tile="from-emerald-500 to-teal-500"
               label={t("dash.tempJunk")}
               value={fmtBytes(data.tempSizeBytes)}
               note={t("dash.tempNote")}
               onClick={() => onNavigate("clean")}
             />
             <Metric
+              icon={LogIn}
+              tile="from-sky-500 to-cyan-500"
               label={t("dash.welcomeTime")}
               value={fmtDurationSec(welcome)}
               tone={welcome === null ? MUTED : welcome > 30 ? BAD : welcome >= 10 ? WARN : STRONG}
@@ -429,6 +426,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onClick={() => onNavigate("optimize", "boot")}
             />
             <Metric
+              icon={TriangleAlert}
+              tile="from-rose-500 to-red-500"
               label={t("dash.bootErrors")}
               value={bootUnknown ? "—" : fmtNumber(data.bootErrorCount)}
               tone={bootUnknown ? MUTED : data.bootErrorCount > 0 ? WARN : STRONG}
@@ -436,12 +435,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onClick={() => onNavigate("optimize", "boot")}
             />
             <Metric
+              icon={Zap}
+              tile="from-amber-500 to-orange-500"
               label={t("dash.powerPlan")}
               value={data.powerPlanName}
               note={`${t("dash.minCpu")} ${data.minCpuPercent}%`}
               onClick={() => onNavigate("optimize", "power")}
             />
             <Metric
+              icon={ShieldCheck}
+              tile="from-teal-500 to-green-600"
               label={t("dash.securityCard")}
               value={<span title={antivirusText}>{antivirusText}</span>}
               tone={TONE_CLASS[antivirusTone]}
@@ -456,6 +459,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               }
               onClick={() => onNavigate("security")}
             />
+            </Section>
+            </div>
           </div>
 
           {procReport?.highCpuAlert && <Note>{procReport.highCpuAlert}</Note>}
@@ -487,6 +492,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="grid md:grid-cols-2 xl:grid-cols-3">
                 {procReport.processes.slice(0, 6).map((p) => (
                   <div key={`${p.pid}-${p.name}`} className="px-4 py-2 flex items-center gap-3 text-sm">
+                    <AppIcon name={p.name} source={p.path} />
                     <span title={`${p.name} (PID ${p.pid})`} className={`min-w-0 truncate font-medium ${STRONG}`}>
                       {p.name}
                     </span>
@@ -504,6 +510,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </Section>
         </>
       ) : null}
+      {caring && data && (
+        <CareDialog isAdmin={data.isAdmin} onClose={() => setCaring(false)} onNavigate={onNavigate} />
+      )}
     </div>
   );
 };

@@ -1,9 +1,19 @@
 import React from "react";
-import { ArrowRight, ChevronRight, Loader2, Search } from "lucide-react";
+import {
+  Archive,
+  BrainCircuit,
+  ChevronRight,
+  FileClock,
+  FolderX,
+  Loader2,
+  PackageX,
+  Search,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { useI18n } from "../i18n";
 import {
   fmtBytes,
-  fmtNumber,
   fmtTime,
   isScanCancelled,
   scanAiModels,
@@ -18,12 +28,12 @@ import type {
   AiModelsReport,
   AiStoreReport,
   AiTempReport,
-  CleanHistoryReport,
   LeftoverScanResult,
   PageId,
   QuickCleanReport,
 } from "../types/api";
-import { CARD, LINES, LINK, MUTED, PRIMARY, SECONDARY, STRONG, WARN } from "./ui";
+import { IconTile } from "./IconTile";
+import { CARD, LINES, MUTED, PRIMARY, SECONDARY, STRONG, WARN } from "./ui";
 
 /** Chỉ xem bộ nhớ đệm của trang khác; lượt quét do nút "Quét tất cả" gọi. */
 const never = () => Promise.reject(new Error());
@@ -34,27 +44,28 @@ type Source = "clean" | "aiStore" | "aiTemp" | "aiModels" | "leftovers";
 interface Line {
   part: ReclaimPart;
   source: Source;
+  icon: LucideIcon;
+  tile: string;
   page: PageId;
   tab?: [key: string, id: string];
 }
 
 const SAFE: Line[] = [
-  { part: "clean", source: "clean", page: "clean" },
-  { part: "aiCache", source: "aiStore", page: "ai", tab: ["ai.tab", "store"] },
+  { part: "clean", source: "clean", icon: Sparkles, tile: "from-emerald-500 to-teal-500", page: "clean" },
+  { part: "aiCache", source: "aiStore", icon: PackageX, tile: "from-fuchsia-500 to-pink-500", page: "ai", tab: ["ai.tab", "store"] },
 ];
 
 /** Không cộng vào số lớn: phải có người xem rồi mới quyết được. */
 const MORE: Line[] = [
-  { part: "compress", source: "aiStore", page: "ai", tab: ["ai.tab", "store"] },
-  { part: "aiTemp", source: "aiTemp", page: "ai", tab: ["ai.tab", "store"] },
-  { part: "leftovers", source: "leftovers", page: "apps", tab: ["apps.tab", "leftovers"] },
-  { part: "models", source: "aiModels", page: "ai", tab: ["ai.tab", "models"] },
+  { part: "compress", source: "aiStore", icon: Archive, tile: "from-violet-500 to-purple-500", page: "ai", tab: ["ai.tab", "store"] },
+  { part: "aiTemp", source: "aiTemp", icon: FileClock, tile: "from-sky-500 to-cyan-500", page: "ai", tab: ["ai.tab", "store"] },
+  { part: "leftovers", source: "leftovers", icon: FolderX, tile: "from-blue-500 to-indigo-500", page: "apps", tab: ["apps.tab", "leftovers"] },
+  { part: "models", source: "aiModels", icon: BrainCircuit, tile: "from-amber-500 to-orange-500", page: "ai", tab: ["ai.tab", "models"] },
 ];
 
 export const ReclaimCard: React.FC<{
-  history: CleanHistoryReport | null;
   onNavigate: (page: PageId) => void;
-}> = ({ history, onNavigate }) => {
+}> = ({ onNavigate }) => {
   const { t } = useI18n();
   const minAge = recall("clean.minAge", 24);
   const sources = {
@@ -103,8 +114,9 @@ export const ReclaimCard: React.FC<{
         key={line.part}
         type="button"
         onClick={() => open(line)}
-        className="w-full px-5 py-2 flex items-center gap-4 text-left hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 cursor-pointer"
+        className="w-full px-5 py-2.5 flex items-center gap-3.5 text-left hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 cursor-pointer"
       >
+        <IconTile icon={line.icon} tile={line.tile} size="sm" />
         <span className="min-w-0 flex-1">
           <span className={`block text-sm font-medium truncate ${STRONG}`}>{t(`dash.sum.${line.part}`)}</span>
           <span className={`block text-xs truncate ${source.error ? WARN : MUTED}`}>
@@ -164,18 +176,6 @@ export const ReclaimCard: React.FC<{
         {t("dash.sum.more")}
       </h3>
       <div className={LINES}>{MORE.map(row)}</div>
-
-      <div className="mt-auto px-5 py-3 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-        <p className={`text-sm tabular-nums ${MUTED}`}>
-          {t("dash.allTimeFreed")}:{" "}
-          <strong className={STRONG}>{history ? fmtBytes(history.totalFreedBytesAllTime) : "—"}</strong>
-          {history && ` · ${fmtNumber(history.entries.length)} ${t("dash.allTimeRuns", history.entries.length)}`}
-        </p>
-        <button type="button" onClick={() => onNavigate("exclusions")} className={LINK}>
-          {t("dash.viewHistory")}
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
     </section>
   );
 };

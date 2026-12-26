@@ -1,6 +1,6 @@
 [package]
 name = "syssweep"
-version = "1.7.0"
+version = "1.8.0"
 description = "SysSweep — Windows 10/11 Cleaner, Boot Optimizer & Security Inspector"
 authors = ["Bao Anh"]
 edition = "2021"
@@ -21,6 +21,8 @@ sha2 = "0.10"
 trash = "5"
 chrono = { version = "0.4", features = ["clock"] }
 memchr = "2"
+png = "0.18"
+base64 = "0.23"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -29,6 +31,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Networking_WinSock",
+  "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
   "Win32_Storage_FileSystem",
   "Win32_Storage_Vhd",
@@ -36,6 +39,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_IO",
   "Win32_System_Kernel",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Environment",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

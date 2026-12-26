@@ -27,6 +27,25 @@ export interface OverviewAlert {
 /** "unknown": Windows không trả lời, không được hiểu là đang tắt. */
 export type CheckState = "on" | "off" | "unknown";
 
+export interface LiveLoad {
+  cpuPercent: number;
+  ramTotalGb: number;
+  ramUsedGb: number;
+}
+
+/** Ổ hệ thống chia theo nhóm; năm nhóm cộng lại đúng bằng phần đã dùng. */
+export interface DriveBreakdown {
+  letter: string;
+  totalBytes: number;
+  freeBytes: number;
+  windowsBytes: number;
+  appsBytes: number;
+  mediaBytes: number;
+  tempBytes: number;
+  otherBytes: number;
+  measuredAt: string;
+}
+
 export interface SystemOverview {
   isAdmin: boolean;
   osName: string;
@@ -415,6 +434,7 @@ export interface Win32App {
   tag: "normal" | "rgb_hardware" | "old_or_heavy" | "conflict";
   tagReason: string | null;
   workRelated: boolean; // Công cụ AI, lập trình hoặc phần mềm của dự án
+  iconSource: string;
 }
 
 export interface UwpApp {
@@ -425,6 +445,8 @@ export interface UwpApp {
   friendlyLabel: string;
   isRecommendedBloat: boolean;
   bloatReason: string | null;
+  iconSource: string;
+  iconColor: string; // Màu nền ứng dụng tự chọn cho logo, rỗng khi để Windows chọn
 }
 
 export interface UwpRemoveFailure {
@@ -462,10 +484,14 @@ export interface ProcessSecurityEntry {
   status: string;
   isTrusted: boolean;
   isImpostor: boolean; // Tên tiến trình Windows nhưng tệp nằm sai chỗ
+  appName: string; // Phần mềm đã cài mà tệp thuộc về; rỗng khi không rõ
+  origin: "installed" | "loose" | "unknown";
+  needsReview: boolean;
 }
 
 export interface OutboundGroup {
   processName: string;
+  path: string; // Rỗng khi Windows không cho biết
   connectionCount: number;
   sampleRemotes: string[];
 }

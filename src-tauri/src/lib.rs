@@ -11,13 +11,14 @@ use apps::{LeftoverScanResult, UwpApp, UwpRemoveResult, Win32App};
 use cleaner::{
     AutoTempSchedule, CleanPreviewResult, CleanResult, DismCleanupResult, QuickCleanReport,
 };
-use disk::{ai_temp::AiTempReport, DiskScanResult, DriveInfo, DuplicateDeleteRequest, DuplicateScanResult};
+use disk::{ai_temp::AiTempReport, breakdown::DriveBreakdown, DiskScanResult, DriveInfo, DuplicateDeleteRequest, DuplicateScanResult};
 use optimizer::{
     process::ProcessIdentity, AclCleanResult, BootDiagnostics, PowerPlanReport,
     ProcessMonitorReport, ScheduledTaskItem, ServiceItem, StartupItem,
 };
-use overview::SystemOverview;
+use overview::{LiveLoad, SystemOverview};
 use security::{DriveHealthReport, SecurityReport};
+use std::collections::HashMap;
 use util::{
     ensure_same_account, AccountMismatch, CleanHistoryReport, ExclusionsReport, ExportReportResult,
     RollbackEntry,
@@ -38,6 +39,21 @@ where
 #[tauri::command]
 fn set_language(code: String) -> Result<(), String> {
     util::lang::set_language(&code)
+}
+
+#[tauri::command]
+async fn get_live_load() -> Result<LiveLoad, String> {
+    run_blocking(overview::live_load).await
+}
+
+#[tauri::command]
+async fn get_app_icons(sources: Vec<String>) -> Result<HashMap<String, String>, String> {
+    run_blocking(move || Ok(util::icons::app_icons(sources))).await
+}
+
+#[tauri::command]
+async fn get_drive_breakdown() -> Result<DriveBreakdown, String> {
+    run_blocking(disk::breakdown::system_drive_breakdown).await
 }
 
 #[tauri::command]
@@ -63,6 +79,11 @@ fn get_account_mismatch() -> Option<AccountMismatch> {
 #[tauri::command]
 async fn open_in_explorer(path: String) -> Result<(), String> {
     run_blocking(move || util::open_in_explorer(path)).await
+}
+
+#[tauri::command]
+async fn open_project_page(page: String) -> Result<(), String> {
+    run_blocking(move || util::open_project_page(&page)).await
 }
 
 #[tauri::command]
@@ -393,14 +414,24 @@ async fn set_black_box_recording(enabled: bool) -> Result<bool, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Cửa sổ ẩn tới khi giao diện tải xong, khỏi thấy khung trắng lúc mở
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = webview.window().show();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             // System & Overview
             set_language,
             get_system_overview,
+            get_live_load,
+            get_app_icons,
+            get_drive_breakdown,
             set_alert_ignored,
             relaunch_as_admin,
             get_account_mismatch,
             open_in_explorer,
+            open_project_page,
             get_rollback_history,
             revert_rollback_entry,
             // Exclusions, Clean History & Report Export

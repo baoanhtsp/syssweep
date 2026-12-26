@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Sparkles, Trash2 } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
 import { WorkBadge } from "../components/WorkBadge";
@@ -340,6 +341,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
               filteredWin32.map((app) => (
                 <Row
                   key={app.id}
+                  icon={<AppIcon name={app.name} source={app.iconSource} />}
                   title={app.name}
                   titleHint={app.name}
                   tag={
@@ -406,6 +408,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
               filteredUwp.map((app) => (
                 <Row
                   key={app.packageFullName}
+                  icon={<AppIcon name={app.friendlyLabel || app.name} source={app.iconSource} background={app.iconColor} />}
                   title={app.friendlyLabel || app.name}
                   tag={`v${app.version}`}
                   warn={app.isRecommendedBloat && (app.bloatReason ?? t("apps.uwpBloatBadge"))}
@@ -449,6 +452,7 @@ export const AppsPage: React.FC<AppsPageProps> = ({ onConfirm, onToast }) => {
               filteredLeftovers.map((item) => (
                 <Row
                   key={item.id}
+                  icon={<AppIcon name={item.folderName} source={""} />}
                   title={item.folderName}
                   tag={`${fmtNumber(item.fileCount)} ${t("common.files", item.fileCount)}`}
                   warn={item.recentlyUsed && t("apps.leftovers.recent")}

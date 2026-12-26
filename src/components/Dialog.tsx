@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { WindowBar } from "./WindowBar";
 
 interface DialogProps {
   labelledBy: string;
@@ -54,6 +55,9 @@ export const Dialog: React.FC<DialogProps> = ({
       className={`m-auto p-0 w-[calc(100%-2rem)] rounded-2xl bg-white dark:bg-zinc-900 text-inherit border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden backdrop:bg-slate-950/50 backdrop:backdrop-blur-[2px] ${className}`}
     >
       {children}
+      {/* Hộp thoại che thanh tiêu đề, nên đặt một thanh nữa lên trên để vẫn kéo và thu nhỏ được.
+          Đứng sau nội dung để tiêu điểm lúc mở không rơi vào nút thu nhỏ */}
+      <WindowBar className="fixed top-0 inset-x-0" />
     </dialog>
   );
 };

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ExternalLink, Lock, Trash2 } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
 import { useShowMore } from "../components/ShowMore";
@@ -605,6 +606,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
               : filteredStartup.map((item) => (
                   <Row
                     key={item.id}
+                    icon={<AppIcon name={item.name} source={item.command} />}
                     title={item.name}
                     tag={
                       <>
@@ -650,6 +652,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
               : filteredTasks.map((task) => (
                   <Row
                     key={`${task.taskPath}${task.taskName}`}
+                    icon={<AppIcon name={task.taskName} source={task.action} />}
                     title={task.taskName}
                     titleHint={`${task.taskPath}${task.taskName}`}
                     tag={
@@ -712,6 +715,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
               : filteredServices.map((svc) => (
                   <Row
                     key={svc.name}
+                    icon={<AppIcon name={svc.displayName} source={svc.pathName} />}
                     title={svc.displayName}
                     titleHint={svc.name}
                     tag={
@@ -816,6 +820,7 @@ export const OptimizerPage: React.FC<OptimizerPageProps> = ({
                     return (
                       <Row
                         key={`${proc.pid}-${proc.name}`}
+                        icon={<AppIcon name={proc.name} source={proc.path} />}
                         title={proc.name}
                         tag={proc.workRelated && <WorkBadge />}
                         warn={

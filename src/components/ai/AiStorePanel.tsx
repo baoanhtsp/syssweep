@@ -1,4 +1,6 @@
 import React from "react";
+import { AppIcon } from "../AppIcon";
+import { aiToolIcon } from "../../lib/appIcons";
 import { Archive, Trash2, Undo2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
@@ -138,6 +140,7 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
             {groups.map((g) => (
               <Row
                 key={g.id}
+                icon={<AppIcon name={g.tool} source={aiToolIcon(g.tool)} />}
                 title={`${g.tool} · ${fmtNumber(g.fileCount)} ${t("common.files", g.fileCount)}`}
                 detail={
                   g.compressibleFiles > 0
@@ -175,6 +178,7 @@ export const AiStorePanel: React.FC<PanelProps> = (props) => {
             {items.map((i) => (
               <Row
                 key={i.path}
+                icon={<AppIcon name={i.tool} source={aiToolIcon(i.tool)} />}
                 title={i.name}
                 detail={i.lockedReason ?? t(`aid.kind.${i.kind}`)}
                 detailTitle={i.path}

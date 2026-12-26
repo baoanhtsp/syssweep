@@ -3,6 +3,7 @@
 
 use crate::{tr, trs};
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use windows_sys::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 use windows_sys::Win32::Foundation::{FILETIME, STATUS_INFO_LENGTH_MISMATCH};
@@ -151,6 +152,22 @@ pub fn total_percent(over: Duration) -> Option<f64> {
     Some(percent(whole.saturating_sub(after.0.saturating_sub(before.0)), whole))
 }
 
+/// Phần trăm CPU từ lần gọi trước tới giờ; dành cho biểu đồ hỏi đều đặn nên không phải chờ.
+pub fn percent_since_last() -> Option<f64> {
+    static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+    let mut last = LAST.lock().ok()?;
+    let now = system_times()?;
+    let before = last.replace(now);
+    drop(last);
+    let whole = now.1.saturating_sub(before.map_or(now.1, |b| b.1));
+    // Lần đầu, hoặc hai lần hỏi sát nhau quá thì tỉ lệ không có nghĩa.
+    if whole < 1_000_000 {
+        return total_percent(Duration::from_millis(200));
+    }
+    let idle = now.0.saturating_sub(before?.0);
+    Some(percent(whole.saturating_sub(idle), whole))
+}
+
 pub fn sample(over: Duration) -> Result<Sample, String> {
     let times_before = system_times().ok_or(trs!("Windows không trả thời gian CPU", "Windows did not return CPU times"))?;
     let before = read_processes()?;
@@ -216,5 +233,8 @@ mod tests {
         assert!(s.processes.iter().any(|p| p.name == "csrss" && p.ram_mb > 0.0), "đọc được cả tiến trình hệ thống");
         assert!((0.0..=100.0).contains(&s.total_percent));
         assert!((0.0..=100.0).contains(&total_percent(Duration::from_millis(50)).unwrap()));
+        for _ in 0..2 {
+            assert!((0.0..=100.0).contains(&percent_since_last().unwrap()));
+        }
     }
 }

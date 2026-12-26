@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { DeleteModeSwitch } from "../components/DeleteModeSwitch";
 import { Dialog } from "../components/Dialog";
+import { CleanItemIcon } from "../components/CleanItemIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -351,6 +352,7 @@ export const QuickCleanPage: React.FC<QuickCleanPageProps> = ({
           return (
             <Row
               key={item.id}
+              icon={<CleanItemIcon item={item} />}
               title={item.name}
               tag={item.requiresAdmin && !isAdmin && !note ? t("common.adminRequired") : undefined}
               warn={note && (item.id === RECYCLE_BIN_ID ? <span className={BAD}>{note}</span> : note)}

@@ -572,6 +572,10 @@ Mọi tên lệnh Tauri (`#[tauri::command]`), tên tham số (camelCase trên J
 - `HostsEntry` bổ sung `isLocalSafe: boolean` (true nếu IP là `127.0.0.1`, `::1`, hoặc dải Tailscale `100.64.0.0/10` — không bị báo vàng oan!).
 - `ProcessSecurityEntry` bổ sung `isTrusted: boolean`.
 - `SecurityReport` chỉ tính vào cảnh báo `"attention"` các `hosts` trỏ IP lạ ngoài mạng và các tiến trình chưa ký số **chưa được đánh dấu tin cậy**.
+- Từ 1.7.1, mỗi tiến trình có `appName`, `origin` (`installed` | `loose` | `unknown`) và `needsReview` (`security/origin.rs`):
+  - `installed`: phần mềm cài cho cả máy khai thư mục này, tệp nằm trong Program Files và người dùng thường không ghi được vào thư mục chứa tệp. Chỉ thiếu chữ ký thì `needsReview = false`: không tính vào kết luận, giao diện ghi "Thuộc Git..." và không có nút tin cậy.
+  - `loose`: trùng thư mục phần mềm đã cài nhưng không được bảo vệ như trên. `unknown`: không khớp phần mềm nào.
+  - Chữ ký hỏng, chữ ký bị từ chối, tên giả tiến trình Windows hoặc chạy từ chỗ lạ thì luôn phải xem lại, dù thuộc phần mềm quen.
 - **Commands mới:**
   - `get_trusted_processes() -> Vec<String>`
   - `toggle_trusted_process(path: String, trusted: bool) -> Vec<String>` — lưu kèm SHA-256; tệp đổi nội dung thì mất tin cậy. Bản ghi cũ chỉ có đường dẫn được chốt mã băm ở lần kiểm tra đầu tiên.
@@ -711,3 +715,24 @@ Trang mới **Dữ liệu AI** (`src-tauri/src/ai/`), bốn thẻ. Luật chung:
 - Không còn đường dẫn hay tên dự án của máy nào viết sẵn trong mã. Dự án nhận ra bằng dấu hiệu trong thư mục, và bằng `projects.json` của Agent Hub nếu máy có dùng.
 - Chữ trên giao diện nói "dự án của bạn".
 - `scripts/build-release.ps1` bỏ đường dẫn của máy dựng khỏi tệp phát hành và dừng nếu còn sót.
+---
+
+## 10. Thay đổi ở **SysSweep v1.8** (26/12/2026): giao diện mới và Chăm sóc máy
+
+### 10.1. Lệnh mới
+- `get_app_icons(sources) -> Record<string, string>`: hình phần mềm dạng `data:image/png`. Nguồn là đường dẫn trên ổ trong máy hoặc `app:<tên>.exe` (App Paths). Nguồn nào không có hình thì không có trong kết quả. Giao diện hỏi theo đợt, mỗi nguồn một lần (`src/lib/appIcons.ts`); không có hình thì hiện ô màu với chữ cái đầu.
+- `get_live_load() -> { cpuPercent, ramTotalGb, ramUsedGb }`: số cho biểu đồ 90 giây.
+- `get_drive_breakdown() -> DriveBreakdown`: đếm ổ hệ thống theo Windows, phần mềm, ảnh và video, tệp tạm, tệp khác. Chỉ chạy khi người dùng bấm, chỉ đọc, bốn luồng ưu tiên thấp.
+- `open_project_page("home" | "releases" | "issues")`: chỉ mở ba trang GitHub viết sẵn trong mã.
+
+### 10.2. Chăm sóc máy (`src/lib/care.ts`, `CareDialog.tsx`)
+- Quét chỉ đọc, hiện một bảng, chỉ làm khi người dùng bấm. Không có lịch, không chạy nền.
+- Dọn rác: các mục Dọn nhanh chọn sẵn, xóa hẳn, tệp tạm phải cũ hơn 24 giờ. Không bao giờ có Thùng rác Windows.
+- Sửa lỗi: chỉ gỡ quyền của tài khoản đã xóa trên thư mục tạm. Cảnh báo khác chỉ dẫn tới trang của nó. Bảo mật chỉ báo.
+- Khởi động: chỉ gợi ý phần mềm thường, không tích sẵn, không liệt kê công cụ của dự án hay phần cứng.
+- Mỗi việc chạy riêng, việc lỗi không chặn việc sau. Việc cần quyền Admin thì ẩn khi đang chạy quyền thường.
+- Mọi thao tác xóa vẫn đi qua `util::safe_delete` và Vùng bảo vệ.
+
+### 10.3. Giao diện
+- Mỗi trang một màu (`src/lib/pageTheme.ts`). Thanh tiêu đề riêng (`WindowBar.tsx`), cửa sổ chỉ hiện khi trang đã tải xong. F5 đo lại trang đang mở.
+- Hộp Cài đặt: sáng, tối hoặc theo Windows; ngôn ngữ; giới thiệu.

@@ -1,13 +1,19 @@
-import React from "react";
+import React, { useContext } from "react";
 import { AlertTriangle, ExternalLink, Loader2, Lock, Search } from "lucide-react";
 import { useI18n } from "../i18n";
+import { PAGE_THEME, PageContext } from "../lib/pageTheme";
+import { IconTile } from "./IconTile";
 
 /*
- * Kiểu chung của mọi trang. Màu chỉ dùng khi cần người dùng để ý:
+ * Kiểu chung của mọi trang. Màu của chữ chỉ dùng khi cần người dùng để ý:
  * vàng = nên xem lại, đỏ = nguy hiểm hoặc xóa, xanh = bấm được. Còn lại để chữ xám.
+ * Màu trang trí nằm ở ô biểu tượng và đầu trang, theo `PAGE_THEME`.
  */
 export const CARD =
-  "rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden";
+  "rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-sm shadow-slate-200/70 dark:shadow-none overflow-hidden";
+/** Nổi nhẹ khi rê chuột, chỉ dành cho thẻ bấm được. */
+export const RAISE =
+  "transition duration-150 motion-safe:hover:-translate-y-0.5 hover:shadow-md hover:shadow-slate-300/50 dark:hover:shadow-black/40 cursor-pointer";
 export const MUTED = "text-slate-600 dark:text-zinc-400";
 export const STRONG = "text-slate-900 dark:text-zinc-100";
 export const WARN = "text-amber-800 dark:text-amber-300";
@@ -170,10 +176,11 @@ export function Tabs<T extends string>({
   active: T;
   onChange: (id: T) => void;
 }) {
+  const theme = PAGE_THEME[useContext(PageContext)];
   return (
     <div
       role="tablist"
-      className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-900 text-sm font-medium"
+      className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-xs text-sm font-medium"
     >
       {tabs.map((x) => (
         <button
@@ -184,7 +191,7 @@ export function Tabs<T extends string>({
           onClick={() => onChange(x.id)}
           className={`px-3.5 py-1.5 rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
             active === x.id
-              ? "bg-white dark:bg-zinc-800 text-sky-700 dark:text-sky-300 shadow-xs font-semibold"
+              ? `${theme.active} font-semibold`
               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
           }`}
         >
@@ -240,6 +247,17 @@ export const Bar: React.FC<{ percent: number; color?: string }> = ({ percent, co
 export const Empty: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className={`px-4 py-8 text-center text-sm ${MUTED}`}>{children}</p>
 );
+
+/** Trang chưa có gì để hiện: nói rõ bước đầu tiên. */
+export const StartHere: React.FC<{ title: string }> = ({ title }) => {
+  const theme = PAGE_THEME[useContext(PageContext)];
+  return (
+    <div className="px-6 py-14 flex flex-col items-center gap-4 text-center">
+      <IconTile icon={theme.icon} tile={theme.tile} size="lg" />
+      <p className={`max-w-md text-base font-medium ${STRONG}`}>{title}</p>
+    </div>
+  );
+};
 
 export const Busy: React.FC<{ label: string }> = ({ label }) => (
   <p role="status" className={`${CARD} px-4 py-12 flex items-center justify-center gap-2 text-sm ${MUTED}`}>

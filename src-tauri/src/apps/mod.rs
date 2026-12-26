@@ -1,3 +1,4 @@
+mod source;
 mod uninstall;
 
 pub use uninstall::uninstall_win32_app;
@@ -23,7 +24,7 @@ use windows_sys::Win32::System::Registry::{
 const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// Tên phạm vi (phần đầu của mã ứng dụng), gốc registry, khóa con, quyền mở.
-const UNINSTALL_HIVES: [(&str, HKEY, &str, u32); 3] = [
+pub(crate) const UNINSTALL_HIVES: [(&str, HKEY, &str, u32); 3] = [
     ("HKLM64", HKEY_LOCAL_MACHINE, UNINSTALL_KEY, KEY_READ | KEY_WOW64_64KEY),
     ("HKLM32", HKEY_LOCAL_MACHINE, UNINSTALL_KEY, KEY_READ | KEY_WOW64_32KEY),
     ("HKCU", HKEY_CURRENT_USER, UNINSTALL_KEY, KEY_READ),
@@ -44,6 +45,8 @@ pub struct Win32App {
     pub tag_reason: Option<String>,
     /// Công cụ AI, lập trình hoặc phần mềm của dự án: gỡ đi có thể làm dự án ngừng chạy.
     pub work_related: bool,
+    /// Tệp có hình của phần mềm; rỗng khi không tìm thấy.
+    pub icon_source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,6 +59,9 @@ pub struct UwpApp {
     pub friendly_label: String,
     pub is_recommended_bloat: bool,
     pub bloat_reason: Option<String>,
+    pub icon_source: String,
+    /// Màu nền ứng dụng tự chọn cho logo, dạng `#rrggbb`; rỗng khi để Windows chọn.
+    pub icon_color: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +330,12 @@ fn scan_uninstall_hive(
         out.push(Win32App {
             id: format!("{scope_label}::{key_name}"),
             work_related: is_work_app(&display_name, &uninstall_string),
+            icon_source: source::icon_source(
+                &display_name,
+                &reg_query_string(app_key.0, "DisplayIcon").unwrap_or_default(),
+                &reg_query_string(app_key.0, "InstallLocation").unwrap_or_default(),
+                &uninstall_string,
+            ),
             name: display_name,
             publisher,
             version,
@@ -593,6 +605,7 @@ $pkgs = Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object {
         packageFullName = [string]$_.PackageFullName
         publisher = if ($_.Publisher) { [string]$_.Publisher } else { '' }
         version = if ($_.Version) { [string]$_.Version } else { '' }
+        installLocation = [string]$_.InstallLocation
     }
 }
 @($pkgs) | ConvertTo-Json -Depth 3 -Compress
@@ -605,6 +618,8 @@ $pkgs = Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object {
         package_full_name: String,
         publisher: String,
         version: String,
+        #[serde(default)]
+        install_location: String,
     }
 
     let out = run_powershell(script)?;
@@ -624,10 +639,11 @@ $pkgs = Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object {
     };
 
     let mut apps: Vec<UwpApp> = raw_list
-        .into_iter()
+        .into_par_iter()
         .filter(|r| !is_store_runtime(&r.name))
         .map(|r| {
             let (friendly_label, is_recommended_bloat, bloat_reason) = classify_uwp_bloat(&r.name);
+            let (icon_source, icon_color) = source::store_logo(&r.install_location).unwrap_or_default();
             UwpApp {
                 name: r.name,
                 package_full_name: r.package_full_name,
@@ -636,6 +652,8 @@ $pkgs = Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object {
                 friendly_label,
                 is_recommended_bloat,
                 bloat_reason,
+                icon_source,
+                icon_color,
             }
         })
         .collect();

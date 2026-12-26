@@ -1,23 +1,10 @@
 import React from "react";
-import {
-  Activity,
-  Bot,
-  AppWindow,
-  FolderLock,
-  HardDrive,
-  History,
-  Languages,
-  Moon,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Sliders,
-  Sparkles,
-  Sun,
-} from "lucide-react";
+import { History, Settings, ShieldAlert, ShieldCheck } from "lucide-react";
 import { version } from "../../package.json";
-import { useI18n, useTheme } from "../i18n";
+import { useI18n } from "../i18n";
+import { PAGE_THEME } from "../lib/pageTheme";
 import type { PageId } from "../types/api";
+import { IconTile } from "./IconTile";
 
 interface SidebarProps {
   activePage: PageId;
@@ -25,22 +12,10 @@ interface SidebarProps {
   isAdmin: boolean;
   onRequestElevate: () => void;
   onOpenRollback: () => void;
+  onOpenSettings: () => void;
 }
 
-const NAV_ITEMS: {
-  id: PageId;
-  labelKey: Parameters<ReturnType<typeof useI18n>["t"]>[0];
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: "dashboard", labelKey: "nav.dashboard", icon: Activity },
-  { id: "clean", labelKey: "nav.clean", icon: Sparkles },
-  { id: "disk", labelKey: "nav.disk", icon: HardDrive },
-  { id: "ai", labelKey: "nav.ai", icon: Bot },
-  { id: "optimize", labelKey: "nav.optimize", icon: Sliders },
-  { id: "apps", labelKey: "nav.apps", icon: AppWindow },
-  { id: "security", labelKey: "nav.security", icon: Shield },
-  { id: "exclusions", labelKey: "nav.exclusions", icon: FolderLock },
-];
+const PAGES: PageId[] = ["dashboard", "clean", "disk", "ai", "optimize", "apps", "security", "exclusions"];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
@@ -48,14 +23,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isAdmin,
   onRequestElevate,
   onOpenRollback,
+  onOpenSettings,
 }) => {
-  const { lang, toggleLang, t } = useI18n();
-  const { theme, toggleTheme } = useTheme();
+  const { t } = useI18n();
 
   return (
     <aside className="w-56 shrink-0 h-full flex flex-col bg-white dark:bg-zinc-900 border-r border-slate-200/90 dark:border-zinc-800 select-none">
       {/* Brand Header */}
-      <div className="px-4 py-4 flex items-center gap-3 border-b border-slate-100 dark:border-zinc-800/80">
+      <div data-tauri-drag-region="deep" className="px-4 pt-4 pb-3 flex items-center gap-3">
         <img
           src="/logo.svg"
           alt="SysSweep"
@@ -70,40 +45,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
               v{version}
             </span>
           </div>
-          <p className="text-xs text-slate-600 dark:text-zinc-400 truncate">
+          <p className="text-xs text-slate-600 dark:text-zinc-400">
             {t("app.tagline")}
           </p>
         </div>
       </div>
 
       {/* Primary Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label={t("nav.label")}>
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activePage === item.id;
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto [@media(max-height:720px)]:py-2 [@media(max-height:720px)]:space-y-0.5" aria-label={t("nav.label")}>
+        {PAGES.map((page) => {
+          const { icon, tile, active } = PAGE_THEME[page];
+          const isActive = activePage === page;
           return (
             <button
-              key={item.id}
+              key={page}
               type="button"
-              onClick={() => onNavigate(item.id)}
+              onClick={() => onNavigate(page)}
               aria-current={isActive ? "page" : undefined}
-              className={`group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-all duration-150 cursor-pointer ${
+              className={`w-full flex items-center gap-3 px-2.5 py-2 [@media(max-height:720px)]:py-1 rounded-xl text-[13.5px] transition-colors duration-150 cursor-pointer ${
                 isActive
-                  ? "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shadow-[inset_0_0_0_1px_rgba(14,165,233,0.22)]"
-                  : "text-slate-600 dark:text-zinc-400 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70 hover:text-slate-900 dark:hover:text-zinc-100"
+                  ? `${active} font-semibold`
+                  : "font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70"
               }`}
             >
-              {isActive && (
-                <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b from-sky-500 to-emerald-500" />
-              )}
-              <Icon
-                className={`w-[18px] h-[18px] shrink-0 transition-colors ${
-                  isActive
-                    ? "text-sky-700 dark:text-sky-400"
-                    : "text-slate-600 dark:text-zinc-400 group-hover:text-slate-600 dark:group-hover:text-zinc-300"
-                }`}
-              />
-              <span className="truncate">{t(item.labelKey)}</span>
+              <IconTile icon={icon} tile={tile} size="sm" />
+              <span className="truncate">{t(`nav.${page}`)}</span>
             </button>
           );
         })}
@@ -140,45 +106,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Rollback History */}
-        <button
-          type="button"
-          onClick={onOpenRollback}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 transition-colors cursor-pointer"
-        >
-          <History className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
-          <span className="truncate">{t("sidebar.rollback")}</span>
-        </button>
-
-        {/* Theme & Language Toggles */}
-        <div className="grid grid-flow-col auto-cols-fr gap-2">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex items-center justify-center gap-1.5 py-2 px-1.5 whitespace-nowrap rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80 hover:bg-slate-200/80 dark:hover:bg-zinc-700/80 transition-colors cursor-pointer"
-          >
-            {theme === "dark" ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span>{t("sidebar.themeLight")}</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-400" />
-                <span>{t("sidebar.themeDark")}</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleLang}
-            title={t("sidebar.lang")}
-            className="flex items-center justify-center gap-1.5 py-2 px-1.5 whitespace-nowrap rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80 hover:bg-slate-200/80 dark:hover:bg-zinc-700/80 transition-colors cursor-pointer"
-          >
-            <Languages className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
-            <span>{lang === "vi" ? "English" : "Tiếng Việt"}</span>
-          </button>
+        <div className="space-y-0.5">
+          {[
+            { label: t("sidebar.rollback"), icon: History, run: onOpenRollback },
+            { label: t("settings.title"), icon: Settings, run: onOpenSettings },
+          ].map(({ label, icon: Icon, run }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={run}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
         </div>
       </div>
     </aside>

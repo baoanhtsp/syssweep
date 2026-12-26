@@ -31,6 +31,7 @@ import {
   SECONDARY,
   STRONG,
   Section,
+  StartHere,
   Tabs,
   WARN,
 } from "../components/ui";
@@ -670,7 +671,7 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
           {scanning ? (
             <ScanProgress kind="disk" path={scanPath} />
           ) : !scanResult ? (
-            <Empty>{t(scanMemory === "dropped" ? "disk.deletedStale" : "disk.pickToScan")}</Empty>
+            <StartHere title={t(scanMemory === "dropped" ? "disk.deletedStale" : "disk.pickToScan")} />
           ) : (
             <div className={LINES}>
               {scanResult.unreadableDirs > 0 && (

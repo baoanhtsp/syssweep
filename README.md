@@ -10,7 +10,7 @@ SysSweep viết cho người dùng Windows bình thường và cho người làm
 
 | Trang | Việc |
 |---|---|
-| Tổng quan | Điểm sức khỏe máy, các cảnh báo và nút Xử lý nhanh |
+| Tổng quan | Điểm sức khỏe máy, CPU và RAM trực tiếp, ổ đĩa đang chứa gì, và nút **Chăm sóc máy** |
 | Dọn rác nhanh | Tệp tạm, báo cáo lỗi, bộ nhớ đệm trình duyệt và công cụ lập trình. Không đụng cookie, mật khẩu, lịch sử |
 | Phân tích ổ đĩa | Thư mục và tệp nào chiếm chỗ, tệp trùng nhau |
 | Dữ liệu AI | Tệp tạm cũ của AI, nén hội thoại cũ, tiến trình bỏ quên, Docker, WSL, mô hình đã tải |
@@ -18,6 +18,8 @@ SysSweep viết cho người dùng Windows bình thường và cho người làm
 | Ứng dụng | Gỡ ứng dụng, tìm thư mục sót lại |
 | Bảo mật & Ổ đĩa | Defender, tường lửa, chữ ký tệp, tình trạng ổ cứng |
 | Vùng bảo vệ | Thư mục mà SysSweep không bao giờ xóa |
+
+**Chăm sóc máy** quét một lượt rác an toàn, lỗi làm máy chậm, bảo mật và phần mềm tự khởi động. Bạn xem bảng kết quả, bỏ tích mục không muốn, rồi bấm một lần để làm hết. Phần bảo mật chỉ báo cho bạn biết; phần mềm tự khởi động chỉ tắt khi bạn tự tích. Tệp tạm cũ hơn 24 giờ và bộ nhớ đệm bị **xóa hẳn**, không vào Thùng rác.
 
 ## Cài đặt
 
@@ -30,7 +32,7 @@ Cần Windows 10 hoặc 11, bản 64-bit. Tải ở trang [Releases](https://git
 **Windows sẽ hiện cảnh báo "Windows protected your PC"** vì phần mềm chưa có chứng thư ký số. Trước khi mở, hãy so mã SHA-256 của tệp với tệp `SysSweep-<phiên bản>-SHA256.txt`:
 
 ```powershell
-Get-FileHash .\SysSweep-1.7.0-Portable.exe -Algorithm SHA256
+Get-FileHash .\SysSweep-1.8.0-Portable.exe -Algorithm SHA256
 ```
 
 Mã khớp thì bấm **More info**, rồi **Run anyway**. Mã không khớp thì đừng mở.
@@ -77,7 +79,7 @@ It is made for everyday Windows users and for people who work with AI tools such
 
 | Page | What it covers |
 |---|---|
-| Overview | PC health score, alerts and a quick fix button |
+| Overview | PC health score, live CPU and RAM, what fills the drive, and the **PC Care** button |
 | Quick Clean | Temp files, crash reports, browser and developer caches. Never touches cookies, passwords or history |
 | Disk Analyzer | What takes up space, and duplicate files |
 | AI Data | Old AI temp files, compressing old chats, forgotten processes, Docker, WSL, downloaded models |
@@ -85,6 +87,8 @@ It is made for everyday Windows users and for people who work with AI tools such
 | Applications | Uninstall apps and find leftover folders |
 | Security & Drives | Defender, firewall, file signatures, drive health |
 | Protected Folders | Folders SysSweep will never delete |
+
+**PC Care** checks safe junk, slowdowns, security and startup apps in one pass. You review the list, untick what you want to keep, then press once. Security items are only reported, and startup apps are only turned off if you tick them. Temp files older than 24 hours and caches are **deleted permanently**, not moved to the Recycle Bin.
 
 ## Install
 

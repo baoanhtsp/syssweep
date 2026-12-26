@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Check, Download, Loader2, ShieldAlert, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -28,6 +29,7 @@ import {
   toggleTrustedProcess,
 } from "../lib/api";
 import { diskHealthLevel, type DiskHealthLevel } from "../lib/diskHealth";
+import { openReviews, processNote } from "../lib/processReview";
 import { shieldTone, type StatusTone } from "../lib/protection";
 import { pageCache, usePageData } from "../lib/usePageData";
 import type {
@@ -43,13 +45,6 @@ const DISK_HEALTH_LABEL = {
   failing: "sec.diskFailing",
   unknown: "sec.diskUnknown",
 } as const satisfies Record<DiskHealthLevel, TranslationKey>;
-
-const SIGNATURE_LABEL: Record<string, TranslationKey | undefined> = {
-  NotSigned: "sec.sig.NotSigned",
-  HashMismatch: "sec.sig.HashMismatch",
-  NotTrusted: "sec.sig.NotTrusted",
-  UnknownError: "sec.sig.UnknownError",
-};
 
 const FIREWALL_LABEL: Record<string, TranslationKey | undefined> = {
   Domain: "sec.fw.domain",
@@ -246,41 +241,84 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
   const titled = (title: string, items: unknown[], unread = false) =>
     unread || items.length === 0 ? title : `${title} (${items.length})`;
 
-  /** Hai nhóm tiến trình cần xem lại, khác nhau ở màu của lời nhắc. */
-  const processSection = (list: ProcessSecurityEntry[], title: string, hint: string, tone: string) => (
+  const processRow = (proc: ProcessSecurityEntry, note: React.ReactNode, needsReview: boolean) => (
+    <Row
+      key={proc.path}
+      title={proc.name}
+      tag={`PID ${proc.pid}${proc.isTrusted ? ` · ${t("sec.trustedBadge")}` : ""}`}
+      icon={
+        <span className="relative shrink-0">
+          <AppIcon name={proc.appName || proc.name} source={proc.path} />
+          <span className="absolute -right-1.5 -bottom-1.5 rounded-full bg-white dark:bg-zinc-900 p-px">
+            {needsReview && !proc.isTrusted ? (
+              <ShieldAlert className={`w-4 h-4 ${WARN}`} />
+            ) : (
+              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            )}
+          </span>
+        </span>
+      }
+      wrap
+      detail={
+        <>
+          {note}
+          <span className="block truncate" title={proc.path}>
+            {proc.path}
+          </span>
+        </>
+      }
+      onOpen={() =>
+        void openInExplorer(proc.path).catch((err) => onToast("error", t("common.openFolder"), extractErrorMessage(err)))
+      }
+      trailing={
+        (needsReview || proc.isTrusted) && (
+          <button
+            type="button"
+            disabled={togglingPath === proc.path}
+            onClick={() => void handleToggleTrust(proc)}
+            className={SECONDARY}
+          >
+            {t(proc.isTrusted ? "sec.untrustBtn" : "sec.trustBtn")}
+          </button>
+        )
+      }
+    />
+  );
+
+  const noteTone = (proc: ProcessSecurityEntry, tone: string) => (proc.isTrusted ? "" : tone);
+
+  const unsignedRow = (proc: ProcessSecurityEntry) => {
+    const note = processNote(proc);
+    const bad = note === "tampered" || note === "distrusted" || note === "impostor";
+    const tone = bad ? `font-semibold ${BAD}` : note === "known" ? "" : WARN;
+    return processRow(
+      proc,
+      <span className={noteTone(proc, tone)}>{t(`sec.note.${note}`).replace("{app}", () => proc.appName)}</span>,
+      proc.needsReview
+    );
+  };
+
+  const unusualRow = (proc: ProcessSecurityEntry) =>
+    processRow(proc, <span className={noteTone(proc, `font-semibold ${BAD}`)}>{proc.status}</span>, true);
+
+  const processSection = (
+    list: ProcessSecurityEntry[],
+    title: string,
+    hint: string,
+    row: (proc: ProcessSecurityEntry) => React.ReactNode
+  ) => (
     <Section
       title={titled(title, list, processesUnread)}
       hint={processesUnread ? t("common.unchecked") : list.length === 0 ? t("sec.noSuspicious") : hint}
     >
-      {!processesUnread && list.length > 0 && (
-        <List>
-          {list.map((proc) => {
-            const label = SIGNATURE_LABEL[proc.status];
-            return (
-              <Row
-                key={proc.path}
-                title={proc.name}
-                tag={`PID ${proc.pid}${proc.isTrusted ? ` · ${t("sec.trustedBadge")}` : ""}`}
-                warn={!proc.isTrusted && <span className={tone}>{label ? t(label) : proc.status}</span>}
-                detail={proc.path}
-                detailTitle={proc.path}
-                trailing={
-                  <button
-                    type="button"
-                    disabled={togglingPath === proc.path}
-                    onClick={() => void handleToggleTrust(proc)}
-                    className={SECONDARY}
-                  >
-                    {t(proc.isTrusted ? "sec.untrustBtn" : "sec.trustBtn")}
-                  </button>
-                }
-              />
-            );
-          })}
-        </List>
-      )}
+      {!processesUnread && list.length > 0 && <List>{list.map(row)}</List>}
     </Section>
   );
+
+  const toReview = openReviews(report?.unsignedProcesses ?? []);
+  const unsignedHint = `${
+    toReview > 0 ? t("sec.unsignedReview").replace("{n}", String(toReview)) : t("sec.unsignedOk")
+  } ${t("sec.unsignedHint")}`;
 
   return (
     <div className="space-y-4">
@@ -362,7 +400,7 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
               )}
             </Section>
 
-            {processSection(report.unsignedProcesses, t("sec.unsignedTitle"), t("sec.trustHint"), WARN)}
+            {processSection(report.unsignedProcesses, t("sec.unsignedTitle"), unsignedHint, unsignedRow)}
 
             <Section
               title={titled(t("sec.outboundTitle"), report.outboundConnections, report.unchecked.includes("connections"))}
@@ -379,6 +417,7 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
                   {report.outboundConnections.map((grp) => (
                     <Row
                       key={grp.processName}
+                      icon={<AppIcon name={grp.processName} source={grp.path} />}
                       title={grp.processName}
                       detail={grp.sampleRemotes.join(", ")}
                       detailTitle={grp.sampleRemotes.join("\n")}
@@ -416,7 +455,7 @@ export const SecurityPage: React.FC<SecurityPageProps> = ({
               report.unusualPathProcesses,
               t("sec.unusualTitle"),
               t("sec.unusualHint"),
-              `font-semibold ${BAD}`
+              unusualRow
             )}
 
               <Section

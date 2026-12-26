@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { AppIcon } from "../AppIcon";
+import { aiToolIcon } from "../../lib/appIcons";
 import { Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
@@ -102,6 +104,7 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
         {models.map((m) => (
           <Row
             key={m.path}
+            icon={<AppIcon name={m.source} source={aiToolIcon(m.source)} />}
             title={`${m.name} · ${m.source}`}
             detail={m.lockedReason ?? m.note ?? t("aid.modelFree")}
             detailTitle={m.lockedReason ?? m.path}
@@ -120,6 +123,7 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
         {data.wsl.map((d) => (
           <Row
             key={d.path}
+            icon={<AppIcon name={d.name} source={aiToolIcon("WSL")} />}
             title={d.name}
             detail={d.lockedReason ?? d.path}
             detailTitle={d.lockedReason ?? d.path}
@@ -142,6 +146,7 @@ export const AiModelsPanel: React.FC<PanelProps> = ({ onConfirm, onToast, onDele
         {data.docker.usage.map((u) => (
           <Row
             key={u.kind}
+            icon={<AppIcon name={"Docker"} source={aiToolIcon("Docker")} />}
             title={`${u.kind} (${u.count})`}
             detail={PRUNABLE[u.kind] ? t("aid.reclaimable").replace("{size}", u.reclaimable) : t("aid.dockerKept")}
             locked={!PRUNABLE[u.kind]}

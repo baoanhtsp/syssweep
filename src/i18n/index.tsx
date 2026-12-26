@@ -1,10 +1,52 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { getLang, switchLanguage, type Language } from "../lib/lang";
 
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dark" | "system";
 
 const translations = {
   vi: {
+    "dash.todo": "Việc nên làm",
+    "dash.state": "Tình trạng máy",
+    "dash.live.ago": "{n} giây trước",
+    "dash.live.start": "90 giây trước",
+    "dash.live.now": "bây giờ",
+    "dash.live.ram": "đang dùng {used} / {total} GB",
+    "dash.drive.apps": "Phần mềm",
+    "dash.drive.media": "Ảnh, video",
+    "dash.drive.windows": "Windows",
+    "dash.drive.other": "Tệp khác",
+    "dash.drive.temp": "Tệp tạm, rác",
+    "dash.drive.used": "Đã dùng",
+    "dash.drive.free": "Còn trống",
+    "dash.drive.counting": "Đang đếm, khoảng nửa phút…",
+    "dash.drive.countedAt": "Đếm lúc {time}",
+    "dash.drive.notCounted": "Chưa đếm từng loại",
+    "dash.drive.count": "Xem ổ đang chứa gì",
+    "dash.drive.recount": "Đếm lại",
+    "dash.drive.open": "Mở Phân tích ổ đĩa",
+    "care.title": "Chăm sóc máy",
+    "care.pitch": "Một nút quét rác, lỗi làm máy chậm, bảo mật và phần mềm tự khởi động. Bạn xem trước rồi mới làm.",
+    "care.scan.hint": "Đang quét, chưa thay đổi gì trên máy.",
+    "care.review.hint": "Xem lại rồi bấm một lần để làm hết các mục đã tích.",
+    "care.run.hint": "Đang làm, đừng tắt SysSweep.",
+    "care.done.hint": "Đã làm xong.",
+    "care.clean": "Dọn rác an toàn",
+    "care.clean.note": "Tệp tạm cũ hơn 24 giờ và bộ nhớ đệm, đã tích sẵn",
+    "care.clean.none": "Không có rác đáng dọn",
+    "care.slow": "Sửa lỗi làm máy chậm",
+    "care.slow.note": "Mục tích được thì làm luôn, còn lại cần bạn mở xem",
+    "care.slow.none": "Không thấy lỗi nào",
+    "care.security": "Kiểm tra bảo mật",
+    "care.security.open": "Xem chi tiết ở trang Bảo mật",
+    "care.startup": "Bớt phần mềm tự khởi động",
+    "care.startup.note": "Chỉ gợi ý, chưa tích sẵn. Tích phần mềm bạn không cần mở cùng Windows; bật lại được bất cứ lúc nào",
+    "care.startup.none": "Không có phần mềm nào nên tắt bớt",
+    "care.startup.off": "Không còn tự chạy cùng Windows",
+    "care.permanent": "Tệp tạm và bộ nhớ đệm bị xóa hẳn, không vào Thùng rác. Dự án, phiên AI và tệp đang dùng được giữ nguyên.",
+    "care.run": "Làm {n} việc",
+    "care.progress": "Xong {n}/{total} việc",
+    "care.skipped": "Giữ lại {n} mục đang được dùng hoặc được bảo vệ",
+    "care.doneNote": "Đã ghi vào nhật ký dọn. Phần mềm khởi động bật lại được ở trang Tối ưu Windows.",
     "dash.tempNote": "cũ hơn 24 giờ, dọn được",
     "dash.fixNow": "Xử lý ngay",
     "dash.fixSids": "Gỡ quyền của tài khoản đã xóa khỏi thư mục tạm, không xóa tệp nào",
@@ -16,7 +58,15 @@ const translations = {
     "sec.firewallHint": "Chặn máy lạ kết nối vào, theo từng loại mạng.",
     "excl.lockedTitle": "Tự khóa sẵn",
     "sec.unusualHint": "Chạy từ thư mục tạm, thư mục tải về, hoặc mang tên tệp Windows mà nằm sai chỗ.",
-    "sec.trustHint": "Biết chắc tiến trình nào là của mình thì đánh dấu tin cậy, lần sau SysSweep không nhắc nữa.",
+    "sec.unsignedHint": "Chưa ký tên không có nghĩa là virus, nhiều phần mềm miễn phí cũng vậy.",
+    "sec.unsignedOk": "Không có mục nào cần xem lại.",
+    "sec.unsignedReview": "{n} mục cần xem lại, xếp lên đầu.",
+    "sec.note.known": "Thuộc {app}, nằm trong thư mục cài đặt được Windows bảo vệ",
+    "sec.note.loose": "Có vẻ của {app}, nhưng phần mềm khác cũng sửa được tệp này. Nhớ là đã cài thì đánh dấu tin cậy",
+    "sec.note.unknown": "Không thuộc phần mềm nào đã cài. Không nhớ là của gì thì quét virus trước, đừng vội tin",
+    "sec.note.tampered": "Tệp bị sửa sau khi ký. Đừng tin cậy, nên quét virus rồi cài lại từ trang chính thức",
+    "sec.note.impostor": "Mang tên của Windows nhưng nằm sai chỗ. Nên quét virus ngay",
+    "sec.note.distrusted": "Windows không tin chữ ký này. Nên quét virus trước khi dùng tiếp",
     "sec.defenderHint": "Mẫu virus {version}, cập nhật {updated}. Quét nhanh gần nhất {scan}.",
     "apps.uwpHint": "Ứng dụng cài từ Microsoft Store hoặc có sẵn trong Windows.",
     "apps.win32Hint": "Nút Gỡ mở đúng trình gỡ của phần mềm đó, bạn xác nhận lần nữa ở đó.",
@@ -37,7 +87,7 @@ const translations = {
     "dash.sum.compress.note": "Nén cho nhẹ, không xóa tệp nào",
     "dash.sum.aiTemp.note": "Bản dựng thử, nhật ký đã lâu không đụng tới",
     "dash.sum.aiCache.note": "Không còn dùng, công cụ tự tải lại khi cần",
-    "dash.sum.clean.note": "Tệp tạm cũ và bộ nhớ đệm đã tích sẵn ở trang Dọn rác nhanh",
+    "dash.sum.clean.note": "Tệp tạm cũ và bộ nhớ đệm đã tích sẵn",
     "dash.sum.more": "Lấy thêm được, bạn xem rồi chọn",
     "dash.sum.failed": "Chưa quét được",
     "dash.sum.models": "Mô hình AI không dự án nào nhắc tới",
@@ -50,8 +100,8 @@ const translations = {
     "dash.scanStale": "Máy vừa thay đổi, quét lại để có số mới.",
     "dash.scanTotal": "Dọn được an toàn",
     "dash.scanRunning": "Đang quét, xong {n}/{total} phần",
-    "dash.scanHint": "Quét rác Windows, trình duyệt, công cụ AI và phần mềm đã gỡ. Chỉ xem, không xóa gì.",
-    "dash.scanTitle": "Máy này dọn được bao nhiêu?",
+    "dash.scanHint": "Quét cả rác thường, dữ liệu AI và phần mềm đã gỡ. Chỉ xem, không xóa gì.",
+    "dash.scanTitle": "Dọn được bao nhiêu?",
     "dash.scanAgain": "Quét lại tất cả",
     "dash.scanAll": "Quét tất cả",
     "common.pageCrashed": "Trang này gặp lỗi. Các trang khác vẫn dùng được.",
@@ -156,7 +206,7 @@ const translations = {
     "apps.removeFailed": "{n} ứng dụng chưa gỡ được",
     "clean.exclusionReason": "Thêm khi xem trước mục {name}",
     // App & Nav
-    "app.tagline": "Dọn dẹp & tối ưu Windows",
+    "app.tagline": "Tối ưu hệ thống Windows",
     "nav.dashboard": "Tổng quan",
     "nav.clean": "Dọn rác nhanh",
     "nav.disk": "Phân tích ổ đĩa",
@@ -168,8 +218,20 @@ const translations = {
     "sidebar.user": "Người dùng thường",
     "sidebar.elevate": "Mở lại bằng quyền Admin",
     "sidebar.rollback": "Lịch sử hoàn tác",
-    "sidebar.themeLight": "Nền sáng",
-    "sidebar.themeDark": "Nền tối",
+    "window.minimize": "Thu nhỏ",
+    "window.maximize": "Phóng to",
+    "window.restore": "Thu về cỡ cũ",
+    "window.close": "Đóng",
+    "settings.title": "Cài đặt",
+    "settings.theme": "Giao diện",
+    "settings.theme.light": "Sáng",
+    "settings.theme.dark": "Tối",
+    "settings.theme.system": "Theo Windows",
+    "settings.about": "Phần mềm miễn phí, mã nguồn mở (giấy phép MIT). Không quảng cáo, không tự gửi dữ liệu nào ra ngoài.",
+    "settings.home": "Trang dự án",
+    "settings.releases": "Xem bản mới",
+    "settings.issues": "Báo lỗi, góp ý",
+    "settings.browser": "Ba nút này mở trang GitHub trong trình duyệt.",
     "sidebar.lang": "Ngôn ngữ",
 
     // Common
@@ -270,7 +332,6 @@ const translations = {
     // Quick Clean
     "clean.title": "Dọn rác nhanh",
     "clean.subtitle": "Không đụng tới cookie, mật khẩu, lịch sử web hay Vùng bảo vệ.",
-    "clean.reclaimable": "Có thể giải phóng",
     "clean.selected": "Đã chọn",
     "clean.modeTrash": "Vào Thùng rác",
     "clean.modePerm": "Xóa vĩnh viễn",
@@ -298,8 +359,6 @@ const translations = {
     "excl.resetDone": "Đã tạo danh sách trống. Hãy thêm lại các thư mục cần bảo vệ.",
     "clean.resultTitle": "Hoàn tất dọn rác",
     "clean.freed": "Đã giải phóng",
-    "clean.deletedFiles": "Tệp đã xóa",
-    "clean.deletedDirs": "Thư mục đã xóa",
     "clean.skipped": "Bỏ qua",
     "clean.confirmTitle": "Dọn các mục đã chọn?",
     "clean.confirmTrash": "Các tệp sẽ được chuyển vào Thùng rác, lấy lại được cho tới khi làm rỗng Thùng rác.",
@@ -513,7 +572,7 @@ const translations = {
     "sec.defenderUnreadable": "Windows không trả lời trạng thái Defender nên chưa biết đang bật hay tắt.",
     "sec.defenderTitle": "Diệt virus Windows Defender",
     "sec.firewallTitle": "Tường lửa Windows",
-    "sec.unsignedTitle": "Tiến trình không rõ nhà phát hành",
+    "sec.unsignedTitle": "Tiến trình chưa ký tên",
     "sec.unusualTitle": "Tiến trình chạy từ chỗ lạ",
     "sec.noSuspicious": "Không có tiến trình nào.",
     "sec.outboundTitle": "Ứng dụng đang kết nối ra Internet",
@@ -614,10 +673,6 @@ const translations = {
     "sec.fw.public": "Mạng công cộng",
     "sec.connections": "kết nối",
     "sec.diskState": "Trạng thái",
-    "sec.sig.NotSigned": "Chưa ký tên nhà phát hành",
-    "sec.sig.HashMismatch": "Tệp đã bị sửa sau khi ký",
-    "sec.sig.NotTrusted": "Chữ ký không được tin cậy",
-    "sec.sig.UnknownError": "Không đọc được chữ ký",
     "sec.hostsFile": "Tệp hosts",
     "excl.removeBtn": "Gỡ khỏi Vùng bảo vệ",
     "excl.group.project": "Dự án",
@@ -629,6 +684,48 @@ const translations = {
     "excl.groupEmpty": "Chưa có thư mục nào trong nhóm này.",
   },
   en: {
+    "dash.todo": "What to do next",
+    "dash.state": "PC status",
+    "dash.live.ago": "{n} s ago",
+    "dash.live.start": "90 s ago",
+    "dash.live.now": "now",
+    "dash.live.ram": "{used} of {total} GB in use",
+    "dash.drive.apps": "Apps",
+    "dash.drive.media": "Media",
+    "dash.drive.windows": "Windows",
+    "dash.drive.other": "Other files",
+    "dash.drive.temp": "Temp, junk",
+    "dash.drive.used": "Used",
+    "dash.drive.free": "Free",
+    "dash.drive.counting": "Counting, about half a minute…",
+    "dash.drive.countedAt": "Counted {time}",
+    "dash.drive.notCounted": "Not broken down yet",
+    "dash.drive.count": "See what fills this drive",
+    "dash.drive.recount": "Count again",
+    "dash.drive.open": "Open Disk Analyzer",
+    "care.title": "PC Care",
+    "care.pitch": "One button checks junk, slowdowns, security and startup apps. You review first, then it acts.",
+    "care.scan.hint": "Scanning. Nothing has been changed.",
+    "care.review.hint": "Review, then press once to do everything ticked.",
+    "care.run.hint": "Working. Please keep SysSweep open.",
+    "care.done.hint": "All done.",
+    "care.clean": "Safe cleanup",
+    "care.clean.note": "Temp files older than 24 hours and caches, already ticked",
+    "care.clean.none": "No junk worth cleaning",
+    "care.slow": "Fix slowdowns",
+    "care.slow.note": "Ticked items are fixed here, the rest need a look",
+    "care.slow.none": "No problems found",
+    "care.security": "Security check",
+    "care.security.open": "See details on the Security page",
+    "care.startup": "Fewer startup apps",
+    "care.startup.note": "Suggestions only, nothing is ticked. Tick apps you do not need at sign-in; you can turn them back on any time",
+    "care.startup.none": "No apps worth turning off",
+    "care.startup.off": "No longer starts with Windows",
+    "care.permanent": "Temp files and caches are deleted permanently, not moved to the Recycle Bin. Projects, AI sessions and files in use are kept.",
+    "care.run": "Run now ({n})",
+    "care.progress": "{n} of {total} done",
+    "care.skipped": "Kept {n} items that are in use or protected",
+    "care.doneNote": "Saved to the cleaning history. Startup apps can be turned back on in Windows Optimizer.",
     "dash.tempNote": "older than 24 hours, can be cleaned",
     "dash.fixNow": "Fix now",
     "dash.fixSids": "Remove deleted accounts' permissions from the temp folder, no files deleted",
@@ -640,7 +737,15 @@ const translations = {
     "sec.firewallHint": "Blocks unknown computers from connecting, per network type.",
     "excl.lockedTitle": "Locked automatically",
     "sec.unusualHint": "Running from a temp or download folder, or named like a Windows file but in the wrong place.",
-    "sec.trustHint": "Mark the ones you know as trusted and SysSweep stops flagging them.",
+    "sec.unsignedHint": "Unsigned does not mean malware. Many free apps are not signed.",
+    "sec.unsignedOk": "Nothing here needs your review.",
+    "sec.unsignedReview": "{n} to review, listed first.",
+    "sec.note.known": "Part of {app}, in an install folder protected by Windows",
+    "sec.note.loose": "Looks like {app}, but other programs can change this file. Trust it if you remember installing it",
+    "sec.note.unknown": "Not part of any installed app. If you do not recognize it, scan it before trusting it",
+    "sec.note.tampered": "Changed after signing. Do not trust it. Scan it, then reinstall from the official site",
+    "sec.note.impostor": "Named like a Windows file but in the wrong place. Scan it now",
+    "sec.note.distrusted": "Windows does not trust this signature. Scan it before using it again",
     "sec.defenderHint": "Virus definitions {version}, updated {updated}. Last quick scan {scan}.",
     "apps.uwpHint": "Apps from Microsoft Store or that came with Windows.",
     "apps.win32Hint": "Uninstall opens the app's own uninstaller, where you confirm once more.",
@@ -661,7 +766,7 @@ const translations = {
     "dash.sum.compress.note": "Compress to save space, no file is deleted",
     "dash.sum.aiTemp.note": "Test builds and logs nobody has touched for a while",
     "dash.sum.aiCache.note": "No longer in use, tools download them again when needed",
-    "dash.sum.clean.note": "Old temp files and caches already ticked on the Quick Clean page",
+    "dash.sum.clean.note": "Old temp files and caches, already ticked",
     "dash.sum.more": "More you can free after a look",
     "dash.sum.failed": "Could not be scanned",
     "dash.sum.models": "AI models no project mentions",
@@ -674,7 +779,7 @@ const translations = {
     "dash.scanStale": "Files changed since this scan. Scan again for new numbers.",
     "dash.scanTotal": "Safe to clean",
     "dash.scanRunning": "Scanning, {n} of {total} done",
-    "dash.scanHint": "Checks Windows junk, browsers, AI tools and leftovers of removed apps. Read-only, nothing is deleted.",
+    "dash.scanHint": "Checks junk, AI data and leftovers of removed apps. Nothing is deleted.",
     "dash.scanTitle": "How much can be freed?",
     "dash.scanAgain": "Scan everything again",
     "dash.scanAll": "Scan everything",
@@ -780,7 +885,7 @@ const translations = {
     "apps.removeFailed": "{n} apps could not be removed",
     "clean.exclusionReason": "Added while previewing {name}",
     // App & Nav
-    "app.tagline": "Windows Cleaner & Optimizer",
+    "app.tagline": "Windows system care",
     "nav.dashboard": "Overview",
     "nav.clean": "Quick Clean",
     "nav.disk": "Disk Analyzer",
@@ -792,8 +897,20 @@ const translations = {
     "sidebar.user": "Standard user",
     "sidebar.elevate": "Reopen as Admin",
     "sidebar.rollback": "Rollback History",
-    "sidebar.themeLight": "Light mode",
-    "sidebar.themeDark": "Dark mode",
+    "window.minimize": "Minimize",
+    "window.maximize": "Maximize",
+    "window.restore": "Restore",
+    "window.close": "Close",
+    "settings.title": "Settings",
+    "settings.theme": "Appearance",
+    "settings.theme.light": "Light",
+    "settings.theme.dark": "Dark",
+    "settings.theme.system": "Match Windows",
+    "settings.about": "Free and open source (MIT License). No ads, and it never sends your data anywhere.",
+    "settings.home": "Project page",
+    "settings.releases": "Check for a new version",
+    "settings.issues": "Report a problem",
+    "settings.browser": "These open GitHub in your browser.",
     "sidebar.lang": "Language",
 
     // Common
@@ -893,7 +1010,6 @@ const translations = {
     // Quick Clean
     "clean.title": "Quick Clean",
     "clean.subtitle": "Cookies, passwords, web history and Protected Folders are never touched.",
-    "clean.reclaimable": "Can be freed",
     "clean.selected": "Selected",
     "clean.modeTrash": "Move to Recycle Bin",
     "clean.modePerm": "Delete permanently",
@@ -921,8 +1037,6 @@ const translations = {
     "excl.resetDone": "An empty list was created. Add your folders again.",
     "clean.resultTitle": "Cleanup complete",
     "clean.freed": "Space freed",
-    "clean.deletedFiles": "Files deleted",
-    "clean.deletedDirs": "Folders removed",
     "clean.skipped": "Skipped",
     "clean.confirmTitle": "Clean the selected items?",
     "clean.confirmTrash": "Files go to the Recycle Bin. You can restore them until it is emptied.",
@@ -1136,7 +1250,7 @@ const translations = {
     "sec.defenderUnreadable": "Windows did not report Defender status, so it is not known whether it is on or off.",
     "sec.defenderTitle": "Windows Defender Antivirus",
     "sec.firewallTitle": "Windows Firewall",
-    "sec.unsignedTitle": "Processes from unknown publishers",
+    "sec.unsignedTitle": "Unsigned processes",
     "sec.unusualTitle": "Processes running from unusual places",
     "sec.noSuspicious": "No processes here.",
     "sec.outboundTitle": "Apps connected to the Internet",
@@ -1237,10 +1351,6 @@ const translations = {
     "sec.fw.public": "Public network",
     "sec.connections": "connections",
     "sec.diskState": "Status",
-    "sec.sig.NotSigned": "Not signed",
-    "sec.sig.HashMismatch": "Changed after signing",
-    "sec.sig.NotTrusted": "Signature not trusted",
-    "sec.sig.UnknownError": "Signature unreadable",
     "sec.hostsFile": "hosts file",
     "excl.removeBtn": "Remove from Protected Folders",
     "excl.group.project": "Projects",
@@ -1284,7 +1394,6 @@ interface I18nContextValue {
 interface ThemeContextValue {
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  toggleTheme: () => void;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -1296,13 +1405,10 @@ function getInitialTheme(): Theme {
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === "dark" || saved === "light") return saved;
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      return "dark";
-    }
   } catch {
     // ignore storage errors
   }
-  return "light";
+  return "system";
 }
 
 export const AppProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -1318,17 +1424,13 @@ export const AppProviders: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  }, [theme, setTheme]);
-
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+    const windowsDark = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () =>
+      document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && windowsDark.matches));
+    apply();
+    windowsDark.addEventListener("change", apply);
+    return () => windowsDark.removeEventListener("change", apply);
   }, [theme]);
 
   useEffect(() => {
@@ -1345,7 +1447,7 @@ export const AppProviders: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme }}>
       <I18nContext.Provider value={{ lang, toggleLang: switchLanguage, t }}>
         {children}
       </I18nContext.Provider>

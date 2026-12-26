@@ -10,6 +10,7 @@ import type {
   CleanResult,
   DiskScanResult,
   DismCleanupResult,
+  DriveBreakdown,
   DriveHealthReport,
   DriveInfo,
   DuplicateDeleteRequest,
@@ -17,6 +18,7 @@ import type {
   ExclusionsReport,
   ExportReportResult,
   LeftoverScanResult,
+  LiveLoad,
   LiveProcessItem,
   PowerPlanReport,
   ProcessMonitorReport,
@@ -48,6 +50,15 @@ export const setBackendLanguage = (code: Language): Promise<void> =>
 export const getSystemOverview = (): Promise<SystemOverview> =>
   invoke<SystemOverview>("get_system_overview");
 
+export const getLiveLoad = (): Promise<LiveLoad> => invoke<LiveLoad>("get_live_load");
+
+/** Trả hình dạng data URL cho các nguồn có hình; nguồn không có hình thì vắng mặt. */
+export const getAppIcons = (sources: string[]): Promise<Record<string, string>> =>
+  invoke<Record<string, string>>("get_app_icons", { sources });
+
+export const getDriveBreakdown = (): Promise<DriveBreakdown> =>
+  invoke<DriveBreakdown>("get_drive_breakdown");
+
 export const setAlertIgnored = (id: string, ignored: boolean): Promise<void> =>
   invoke<void>("set_alert_ignored", { id, ignored });
 
@@ -59,6 +70,9 @@ export const getAccountMismatch = (): Promise<AccountMismatch | null> =>
 
 export const openInExplorer = (path: string): Promise<void> =>
   invoke<void>("open_in_explorer", { path });
+
+export type ProjectPage = "home" | "releases" | "issues";
+export const openProjectPage = (page: ProjectPage): Promise<void> => invoke<void>("open_project_page", { page });
 
 export const getRollbackHistory = (): Promise<RollbackEntry[]> =>
   invoke<RollbackEntry[]>("get_rollback_history");

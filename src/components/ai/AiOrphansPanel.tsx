@@ -1,4 +1,5 @@
 import React from "react";
+import { AppIcon } from "../AppIcon";
 import { Square } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { extractErrorMessage, fmtBytes, fmtDateTime, scanAiOrphans, stopAiOrphan } from "../../lib/api";
@@ -53,6 +54,7 @@ export const AiOrphansPanel: React.FC<PanelProps> = ({ onConfirm, onToast }) => 
           {data.items.map((item) => (
             <Row
               key={`${item.pid}-${item.identity.startedAt}`}
+              icon={<AppIcon name={item.label} source={item.identity.path} />}
               title={item.label}
               detail={describe(item)}
               detailTitle={describe(item)}

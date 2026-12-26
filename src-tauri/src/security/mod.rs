@@ -1,3 +1,4 @@
+mod origin;
 pub mod protection;
 
 use crate::disk::{list_drives, DriveInfo};
@@ -11,6 +12,7 @@ use crate::util::{
     run_powershell_timeout, windows_dir,
 };
 use chrono::{DateTime, Duration, Local};
+use origin::{writable_without_admin, InstalledApps, Origin};
 use protection::{CheckState, FirewallStatus, ProtectionProbe, PROTECTION_PS};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -80,6 +82,19 @@ pub struct ProcessSecurityEntry {
     pub is_trusted: bool,
     /// Mang tên tiến trình Windows nhưng tệp nằm sai chỗ.
     pub is_impostor: bool,
+    /// Tên phần mềm đã cài mà tệp thuộc về; rỗng khi không rõ.
+    #[serde(default)]
+    pub app_name: String,
+    #[serde(default)]
+    pub origin: Origin,
+    /// `false`: tệp của phần mềm đã cài, chỉ thiếu chữ ký, không cần người dùng xem lại.
+    pub needs_review: bool,
+}
+
+impl ProcessSecurityEntry {
+    fn is_open(&self) -> bool {
+        self.needs_review && !self.is_trusted
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +102,8 @@ pub struct ProcessSecurityEntry {
 pub struct OutboundGroup {
     pub process_name: String,
     pub connection_count: usize,
+    #[serde(default)]
+    pub path: String,
     #[serde(default, deserialize_with = "crate::util::deserialize_vec_or_single")]
     pub sample_remotes: Vec<String>,
 }
@@ -337,7 +354,7 @@ fn read_proxy_settings() -> (bool, String) {
 }
 
 fn compute_verdict(r: &SecurityReport) -> &'static str {
-    let untrusted = |list: &[ProcessSecurityEntry]| list.iter().any(|p| !p.is_trusted);
+    let untrusted = |list: &[ProcessSecurityEntry]| list.iter().any(ProcessSecurityEntry::is_open);
     let unsigned_in_unusual = r.unusual_path_processes.iter().any(|u| {
         !u.is_trusted
             && r.unsigned_processes
@@ -417,6 +434,7 @@ fn review_processes(
     processes: Vec<RunningProcess>,
     own_exe: Option<&Path>,
     win_dir: &Path,
+    origin_of: impl Fn(&str) -> (String, Origin),
 ) -> ProcessFindings {
     let own = own_exe.map(|p| p.to_string_lossy().to_lowercase());
     let mut found = ProcessFindings::default();
@@ -435,14 +453,21 @@ fn review_processes(
 
         let is_impostor =
             classify_core_process(&p.name, &p.path, win_dir) == CoreProcess::Impostor;
-        let entry = |status: &str| ProcessSecurityEntry {
-            pid: p.pid,
-            name: p.name.clone(),
-            path: p.path.clone(),
-            status: status.to_string(),
-            is_trusted: false,
-            is_impostor,
+        let entry = |status: &str| {
+            let (app_name, origin) = origin_of(&p.path);
+            ProcessSecurityEntry {
+                pid: p.pid,
+                name: p.name.clone(),
+                path: p.path.clone(),
+                status: status.to_string(),
+                is_trusted: false,
+                is_impostor,
+                app_name,
+                origin,
+                needs_review: true,
+            }
         };
+        let mut unusual_place = true;
         if is_impostor {
             found.unusual.push(entry(trs!(
                 "Tên giống tiến trình Windows nhưng tệp nằm sai chỗ",
@@ -450,11 +475,20 @@ fn review_processes(
             )));
         } else if is_unusual_path(&p.path, win_dir) {
             found.unusual.push(entry(trs!("Đường dẫn bất thường", "Unusual path")));
+        } else {
+            unusual_place = false;
         }
         if !trusted_place && !p.signature.is_empty() && p.signature != "Valid" {
-            found.unsigned.push(entry(&p.signature));
+            let mut unsigned = entry(&p.signature);
+            // Tệp bị sửa sau khi ký hoặc chữ ký bị từ chối thì phải xem dù phần mềm có quen.
+            let only_missing = matches!(p.signature.as_str(), "NotSigned" | "UnknownError");
+            unsigned.needs_review =
+                unusual_place || !only_missing || unsigned.origin != Origin::Installed;
+            found.unsigned.push(unsigned);
         }
     }
+    // Cái cần xem lên đầu, để không bị cắt mất khi danh sách dài.
+    found.unsigned.sort_by_key(|p| !p.needs_review);
     found.unsigned.truncate(40);
     // Tiến trình giả danh phải còn trong danh sách sau khi cắt bớt.
     found.unusual.sort_by_key(|p| !p.is_impostor);
@@ -483,7 +517,11 @@ if ($mp) {
 $outbound = $null
 try {
     $procMap = @{}
-    Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $procMap[[int]$_.Id] = $_.ProcessName }
+    $pathMap = @{}
+    Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+        $procMap[[int]$_.Id] = $_.ProcessName
+        if ($_.Path) { $pathMap[$_.ProcessName] = [string]$_.Path }
+    }
     $conns = @()
     try { $conns = @(Get-NetTCPConnection -State Established -ErrorAction Stop) }
     catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } }
@@ -496,6 +534,7 @@ try {
         [PSCustomObject]@{
             processName = [string]$_.Name
             connectionCount = [int]$_.Count
+            path = [string]$pathMap[[string]$_.Name]
             sampleRemotes = @($_.Group | ForEach-Object { "$($_.RemoteAddress):$($_.RemotePort)" } | Select-Object -Unique -First 5)
         }
     })
@@ -566,7 +605,13 @@ fn build_report(
     .filter_map(|(part, missing)| missing.then(|| part.to_string()))
     .collect();
 
-    let found = review_processes(raw.processes.unwrap_or_default(), own_exe, &windows_dir());
+    let apps = InstalledApps::read();
+    let found = review_processes(
+        raw.processes.unwrap_or_default(),
+        own_exe,
+        &windows_dir(),
+        |path| apps.origin_of(path, writable_without_admin),
+    );
     let mut recent_threats = raw.recent_threats.unwrap_or_default();
     for threat in &mut recent_threats {
         threat.is_old = is_old_threat(threat, Local::now());
@@ -906,6 +951,9 @@ mod tests {
             status: "NotSigned".to_string(),
             is_trusted,
             is_impostor,
+            app_name: String::new(),
+            origin: Origin::Unknown,
+            needs_review: true,
         };
         let with = |unsigned: &[ProcessSecurityEntry], unusual: &[ProcessSecurityEntry]| {
             let mut r = report(healthy());
@@ -921,6 +969,8 @@ mod tests {
         assert_eq!(verdict(|r| r.recent_threats = vec![threat(false, false, None)]), "clean");
         assert_eq!(with(&[entry(false, false)], &[]), "attention");
         assert_eq!(with(&[], &[entry(false, false)]), "attention");
+        let known = ProcessSecurityEntry { needs_review: false, ..entry(false, false) };
+        assert_eq!(with(&[known], &[]), "clean");
         assert_eq!(with(&[entry(false, false)], &[entry(false, false)]), "risk");
         assert_eq!(with(&[], &[entry(false, true)]), "risk");
         assert_eq!(with(&[entry(true, false)], &[entry(true, true)]), "clean");
@@ -963,6 +1013,7 @@ mod tests {
             ],
             Some(own),
             win,
+            |_| (String::new(), Origin::Unknown),
         );
         let paths = |v: &[ProcessSecurityEntry]| v.iter().map(|p| p.path.clone()).collect::<Vec<_>>();
         assert_eq!((found.checked, found.skipped), (6, 2));
@@ -975,6 +1026,43 @@ mod tests {
             [r"C:\Windows\Temp\svchost.exe", r"C:\Windows\Temp\tool.exe"]
         );
         assert!(found.unusual[0].is_impostor && !found.unusual[1].is_impostor);
+    }
+
+    #[test]
+    fn unsigned_files_of_installed_apps_need_no_review() {
+        let found = review_processes(
+            vec![
+                running("bash.exe", r"C:\Program Files\Git\bash.exe", "UnknownError"),
+                running("grep.exe", r"C:\Program Files\Git\grep.exe", "NotSigned"),
+                running("sua.exe", r"C:\Program Files\Git\sua.exe", "HashMismatch"),
+                running("mysqld.exe", r"C:\laragon\mysqld.exe", "NotSigned"),
+                running("la.exe", r"D:\la.exe", "NotSigned"),
+                running("svchost.exe", r"C:\Program Files\Git\svchost.exe", "NotSigned"),
+            ],
+            None,
+            Path::new(r"C:\Windows"),
+            |path| match path {
+                p if p.contains("Git") => ("Git".to_string(), Origin::Installed),
+                p if p.contains("laragon") => ("Laragon".to_string(), Origin::Loose),
+                _ => (String::new(), Origin::Unknown),
+            },
+        );
+        let list: Vec<_> = found
+            .unsigned
+            .iter()
+            .map(|p| (p.name.as_str(), p.app_name.as_str(), p.needs_review))
+            .collect();
+        assert_eq!(
+            list,
+            [
+                ("sua.exe", "Git", true),
+                ("mysqld.exe", "Laragon", true),
+                ("la.exe", "", true),
+                ("svchost.exe", "Git", true),
+                ("bash.exe", "Git", false),
+                ("grep.exe", "Git", false),
+            ]
+        );
     }
 
     #[test]
